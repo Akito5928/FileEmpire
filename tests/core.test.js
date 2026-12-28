@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import Real from '7z-wasm';
+import { readFileSync } from 'node:fs';
+const wasmBinary = readFileSync('node_modules/7z-wasm/7zz.wasm');
+const SevenZip = o => Real({ ...o, wasmBinary });
+import { buildArgs, parseTime, safePath } from '../src/core.js';
+import { sevenZip } from '../src/sevenzip.js';
+test('時間とコマンド', () => {
+  assert.equal(parseTime('00:01:15.500'), 75.5);
+  assert.ok(buildArgs('mp3').args.includes('libmp3lame'));
+  assert.throws(() => buildArgs('trim', { start: '10', end: '5' }));
+});
+test('危険なパスを拒否', () => { for (const p of ['../a', '/a', 'C:\\a', '\\\\host\\a']) assert.throws(() => safePath(p)); });
+for (const [format, password] of [['zip', ''], ['7z', ''], ['7z', 'secret']]) test(`${format} 往復 ${password ? 'パスワード付き' : ''}`, async () => {
+  const files = () => [{ name: 'a.txt', data: new TextEncoder().encode('hello') }];
+  const { outputs } = await sevenZip(SevenZip, { op: 'create', files: files(), format, level: 5, password });
+  const r = await sevenZip(SevenZip, { op: 'extract', files: [outputs[0]], password });
+  assert.equal(new TextDecoder().decode(r.outputs[0].data), 'hello');
+});
