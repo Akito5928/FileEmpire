@@ -33,3 +33,13 @@ test('7z コマンド実行', async () => {
   const x = await sevenZip(SevenZip, { op: 'cli', args: ['x', 'o.7z', '-oout'], files: [{ name: 'o.7z', data: a.outputs[0].data }] });
   assert.equal(x.outputs[0].path, 'out/d/a.txt');
 });
+test('GIF向けの指定', () => {
+  assert.ok(buildArgs('webm').args.join(' ').includes('-auto-alt-ref 0'));
+  assert.ok(buildArgs('mp4').args.includes('yuv420p'));
+});
+import { targets, convertArgs } from '../src/formats.js';
+test('変換先の候補', () => {
+  assert.ok(!targets('a.gif').includes('mp3') && targets('a.gif').includes('webm'));
+  assert.equal(targets('a.7z')[0], '展開');
+  assert.equal(convertArgs('gif').args.at(-1), 'out.gif');
+});

@@ -2,6 +2,7 @@ import { buildArgs } from './core.js';
 import { sniff, ARG_HELP } from './check.js';
 import { extraArgs, withExtra } from './args.js';
 import { parseCommand } from './cli.js';
+import { targets, convertArgs } from './formats.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = e => { $('msg').textContent = e?.message || e || ''; };
@@ -10,6 +11,7 @@ let files = [], jobs = [], busy = false;
 
 const route = () => {
   const page = location.hash.slice(1) || 'home';
+  document.body.dataset.page = page;
   document.querySelectorAll('[data-page]').forEach(n => n.hidden = !n.dataset.page.split(' ').includes(page));
   document.querySelectorAll('nav a').forEach(a => a.hash === '#' + page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 };
@@ -22,7 +24,7 @@ $('tsel').onchange = e => { if (e.target.value === 'system') { document.document
 $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 function setFiles(list) {
-  files = [...list]; $('entries').replaceChildren();
+  files = [...list]; queueMicrotask(renderRows); $('entries').replaceChildren();
   $('files').replaceChildren(...files.map(f => el('li', { textContent: `${f.webkitRelativePath || f.name} (${mb(f.size)})` })));
   [...$('files').children].forEach((li, i) => mediaInfo(list[i], li));
   [...$('files').children].forEach(async (li, i) => li.append(` 形式: ${sniff(new Uint8Array(await list[i].slice(0, 12).arrayBuffer()))}`));
@@ -77,6 +79,7 @@ async function showHistory() {
 showHistory().catch(say);
 
 function render() {
+  renderRows();
   $('jobs').replaceChildren(...jobs.map(j => {
     const box = el('div', { className: 'job' }, el('div', { textContent: `${j.label}: ${j.status}` }));
     if (j.status === '失敗') box.append(el('div', { textContent: j.reason }));
@@ -133,10 +136,10 @@ async function ffmpeg(job, file, { args, ext }) {
     $('engines').textContent = 'エンジン: FFmpeg 準備完了';
     if (job.cancelled) return [];
     await ff.writeFile('input', new Uint8Array(await file.arrayBuffer()));
-    const safe = job.safe && ext !== 'mp3' ? ['-vf', "scale='min(1280,iw)':-2"] : [];
+    const safe = job.safe && ext !== 'mp3' ? ['-vf', "scale='trunc(min(1280,iw)/2)*2':-2"] : [];
     if (await ff.exec(withExtra({ args }, safe).args)) throw new Error('FFmpegが失敗しました。ログを確認してください');
     const data = await ff.readFile('out.' + ext);
-    if (sniff(data) !== ext) throw new Error('出力の形式を確認できませんでした');
+    if (['mp3', 'mp4', 'webm'].includes(ext) && sniff(data) !== ext) throw new Error('出力の形式を確認できませんでした');
     return [{ name: file.name.replace(/\.[^.]*$/, '') + '_fe.' + ext, data }];
   } finally { ff.terminate(); }
 }
@@ -193,7 +196,7 @@ $('extract').onclick = () => {
   const boxes = [...$('entries').querySelectorAll('input')];
   archive('extract', { selected: boxes.length ? boxes.filter(b => b.checked).map(b => b.value) : null });
 };
-const diag = j => `File Empire 0.1.2\n${navigator.userAgent}\n${j.media ? 'FFmpeg' : '7-Zip'} / ${j.label} / ${j.status}\n${j.log}`;
+const diag = j => `File Empire 0.3.0\n${navigator.userAgent}\n${j.media ? 'FFmpeg' : '7-Zip'} / ${j.label} / ${j.status}\n${j.log}`;
 async function bundle(j) {
   const list = await Promise.all(j.outputs.map(async (o, i) => new File([await (await fetch(o.url)).blob()], j.outputs.findIndex(x => x.name === o.name) === i ? o.path || o.name : i + '_' + o.name)));
   add('まとめてZIP', list, async job => (await zip(job, { op: 'create', format: 'zip', level: 5 }, list)).outputs);
@@ -233,6 +236,49 @@ $('line').onkeydown = e => {
     jobs.at(-1).cli = true; render();
   } catch (err) { print(err.message); }
 };
+// 変換画面
+const choices = new Map(), linked = new Map();
+function renderRows() {
+  if (!$('rows')) return;
+  $('actions').hidden = !files.length;
+  $('rows').replaceChildren(...files.map(f => {
+    const j = linked.get(f), sel = el('select', { onchange: e => { choices.set(f, e.target.value); linked.delete(f); renderRows(); } }, ...targets(f.name).map(t => el('option', { value: t, textContent: t === '展開' ? t : t.toUpperCase() })));
+    sel.value = choices.get(f) || targets(f.name)[0];
+    sel.setAttribute('aria-label', f.name + ' の変換先');
+    const row = el('div', { className: 'row' }, el('span', { className: 'name', textContent: f.name }), el('small', { textContent: mb(f.size) }), sel,
+      el('button', { textContent: '✕', onclick: () => setFiles(files.filter(x => x !== f)) }));
+    row.lastChild.setAttribute('aria-label', f.name + ' を外す');
+    if (j) {
+      const state = el('div', { className: 'state' }, j.status === '失敗' ? '失敗: ' + j.reason : j.status);
+      if (j.status === '実行中') state.append(j.progress == null ? el('progress') : el('progress', { max: 1, value: j.progress }), el('button', { textContent: 'キャンセル', onclick: () => j.cancel() }));
+      j.outputs.forEach(o => state.append(el('a', { className: 'dl', href: o.url, download: o.name, textContent: 'ダウンロード ' + o.name, onclick: e => save(e, o) })));
+      if (j.status === '失敗') state.append(el('button', { textContent: '診断をコピー', onclick: () => navigator.clipboard.writeText(diag(j)).catch(say) }));
+      row.append(state);
+    }
+    return row;
+  }));
+}
+function start(f, to) {
+  if (to === 'zip' || to === '7z' || to === '展開') {
+    const msg = to === '展開' ? { op: 'extract' } : { op: 'create', format: to, level: 5 };
+    add(to + ' ' + f.name, [f], async j => {
+      const r = await zip(j, msg, [f]);
+      if (to !== '展開') r.outputs[0].name = f.name.replace(/\.[^.]*$/, '') + '.' + to;
+      return r.outputs;
+    });
+  } else {
+    const cmd = convertArgs(to);
+    add(to.toUpperCase() + ' に変換 ' + f.name, [f], j => ffmpeg(j, f, cmd));
+    jobs.at(-1).media = true;
+  }
+  linked.set(f, jobs.at(-1));
+}
+$('go').onclick = () => {
+  files.filter(f => !['待機中', '実行中', '完了'].includes(linked.get(f)?.status)).forEach(f => start(f, choices.get(f) || targets(f.name)[0]));
+  location.hash = 'home'; render();
+};
+$('allzip').onclick = () => add('まとめてZIP', [...files], async j => (await zip(j, { op: 'create', format: 'zip', level: 5 }, j.inputs)).outputs);
+$('addmore').onchange = e => { setFiles([...files, ...e.target.files]); e.target.value = ''; };
 // 保存
 async function save(e, o) {
   if (!window.showSaveFilePicker) return;

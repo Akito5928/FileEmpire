@@ -1,12 +1,12 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>File Empire</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="assets/app.css"></head><body>
-<header><b>File Empire</b><button id="theme">テーマ切替</button></header>
-<nav><a href="#home">ホーム</a><a href="#media">メディア</a><a href="#archive">アーカイブ</a><a class="extra" href="#cli">コマンド</a><a href="#queue">キュー</a><a class="extra" href="#history">履歴</a><a class="extra" href="#presets">プリセット</a><a class="extra" href="#settings">設定</a><a class="extra" href="#about">プライバシー</a><button id="more">その他</button></nav>
+<header><a id="logo" href="#home">File Empire</a><button id="theme">テーマ切替</button></header>
+<nav><a href="#home">変換</a><a href="#media">詳細変換</a><a href="#archive">圧縮・展開</a><a class="extra" href="#cli">コマンド</a><a href="#queue">キュー</a><a class="extra" href="#history">履歴</a><a class="extra" href="#presets">プリセット</a><a class="extra" href="#settings">設定</a><a class="extra" href="#about">プライバシー</a><button id="more">その他</button></nav>
 <main>
-<label id="drop" data-page="home media archive cli">ここにファイルをドロップ<input id="pick" type="file" multiple></label>
+<label id="drop" data-page="home media archive cli"><strong>ファイルを選ぶ</strong><span>またはここにドロップ</span><input id="pick" type="file" multiple></label>
 <label data-page="home media archive">フォルダを選択<input id="folder" type="file" webkitdirectory></label>
 <ul id="files" data-page="home media archive cli"></ul>
-<section data-page="home"><p class="quick"><a href="#media">動画・音声を変換</a><a href="#archive">圧縮・展開</a><a href="#cli">コマンドを使う</a></p><h1>ファイルは端末から出ません</h1><p>変換も圧縮もブラウザ内で処理します。サーバーへの送信はありません。</p><h2>最近の操作</h2><ul id="recent"></ul><p id="engines">エンジン: 未読み込み</p></section>
+<section data-page="home"><p class="quick"><a href="#media">動画・音声を変換</a><a href="#archive">圧縮・展開</a><a href="#cli">コマンドを使う</a></p><div id="rows"></div><div id="actions" hidden><label class="ghost">＋ ファイルを追加<input id="addmore" type="file" multiple></label><button id="allzip">まとめてZIP</button><button id="go">変換する</button></div><h2>ファイルは端末から出ません</h2><p>変換も圧縮もブラウザ内で処理します。サーバーへの送信はありません。</p><h2>最近の操作</h2><ul id="recent"></ul><p id="engines">エンジン: 未読み込み</p></section>
 <section data-page="cli"><h1>コマンド</h1><p>選んだファイルに対して ffmpeg と 7z を実行できます。例: ffmpeg -i "入力.mp4" -vn out.mp3 / 7z a out.7z .</p><pre id="term" aria-live="polite">help で一覧を表示</pre><input id="line" aria-label="コマンド" placeholder="コマンドを入力してEnter" autocomplete="off" spellcheck="false"></section>
 <section data-page="media"><h1>メディア</h1>
 <label>操作<select id="op"><option value="mp3">MP3を抽出</option><option value="webm">WebMに変換</option><option value="mp4">MP4を再エンコード</option><option value="trim">トリミング</option></select></label>

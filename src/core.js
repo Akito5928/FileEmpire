@@ -5,9 +5,9 @@ export function parseTime(s) {
 export function buildArgs(op, { crf = 23, start = '', end = '' } = {}) {
   const c = Number(crf);
   if (!Number.isInteger(c) || c < 0 || c > 51) throw new Error('CRFは0〜51の整数です');
-  const h264 = ['-c:v', 'libx264', '-crf', String(c), '-preset', 'medium', '-c:a', 'aac'];
+  const h264 = ['-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', String(c), '-preset', 'medium', '-c:a', 'aac'];
   if (op === 'mp3') return { ext: 'mp3', args: ['-i', 'input', '-vn', '-c:a', 'libmp3lame', '-q:a', '2', 'out.mp3'] };
-  if (op === 'webm') return { ext: 'webm', args: ['-i', 'input', '-c:v', 'libvpx', '-crf', String(Math.max(4, c)), '-b:v', '1M', '-c:a', 'libvorbis', 'out.webm'] };
+  if (op === 'webm') return { ext: 'webm', args: ['-i', 'input', '-c:v', 'libvpx', '-auto-alt-ref', '0', '-crf', String(Math.max(4, c)), '-b:v', '1M', '-c:a', 'libvorbis', 'out.webm'] };
   if (op === 'mp4') return { ext: 'mp4', args: ['-i', 'input', ...h264, 'out.mp4'] };
   const from = parseTime(start || '0'), to = parseTime(end);
   if (to <= from) throw new Error('終了は開始より後にしてください');
