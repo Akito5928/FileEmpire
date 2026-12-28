@@ -1,5 +1,6 @@
 import { buildArgs } from './core.js';
 import { sniff, ARG_HELP } from './check.js';
+import { extraArgs, withExtra } from './args.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = e => { $('msg').textContent = e?.message || e || ''; };
@@ -22,26 +23,55 @@ $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === '
 function setFiles(list) {
   files = [...list]; $('entries').replaceChildren();
   $('files').replaceChildren(...files.map(f => el('li', { textContent: `${f.webkitRelativePath || f.name} (${mb(f.size)})` })));
+  [...$('files').children].forEach((li, i) => mediaInfo(list[i], li));
   [...$('files').children].forEach(async (li, i) => li.append(` 形式: ${sniff(new Uint8Array(await list[i].slice(0, 12).arrayBuffer()))}`));
   const total = files.reduce((a, f) => a + f.size, 0);
-  say(total > 2 ** 30 ? '1GBを超えています。メモリ不足で失敗する可能性があります。' : '');
+  say(total > 2 ** 31 ? '合計が2GBを超えています。失敗する可能性が高いです。' : total > 2 ** 30 ? '1GBを超えています。メモリ不足で失敗する可能性があります。' : '');
 }
 $('folder').onchange = e => setFiles(e.target.files);
 $('pick').onchange = e => setFiles(e.target.files);
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); setFiles(e.dataTransfer.files); });
+async function walk(entry, path = '') {
+  if (entry.isFile) {
+    const f = await new Promise((ok, ng) => entry.file(ok, ng));
+    return [path ? new File([f], path + f.name, { type: f.type }) : f];
+  }
+  const reader = entry.createReader(), out = [];
+  for (let batch; (batch = await new Promise((ok, ng) => reader.readEntries(ok, ng))).length;)
+    for (const c of batch) out.push(...await walk(c, path + entry.name + '/'));
+  return out;
+}
+addEventListener('drop', async e => {
+  e.preventDefault();
+  const list = [...e.dataTransfer.files], entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+  try { setFiles(entries.some(x => x.isDirectory) ? (await Promise.all(entries.map(x => walk(x)))).flat() : list); } catch (err) { say(err); }
+});
+function mediaInfo(f, li) {
+  if (!/\.(mp4|webm|mov|m4v|mp3|wav)$/i.test(f.name)) return;
+  const v = document.createElement('video'), url = URL.createObjectURL(f);
+  v.preload = 'metadata';
+  v.onloadedmetadata = () => {
+    f.duration = v.duration;
+    li.append(` 長さ ${v.duration.toFixed(1)}秒` + (v.videoWidth ? ` ${v.videoWidth}×${v.videoHeight}` : ''));
+    if (v.videoWidth >= 3840) say('4K動画は処理が重く、端末が熱くなることがあります。');
+    URL.revokeObjectURL(url);
+  };
+  v.onerror = () => URL.revokeObjectURL(url);
+  v.src = url;
+}
 
+const command = () => withExtra(buildArgs($('op').value, settings()), extraArgs($('extra').value));
 const settings = () => ({ crf: $('crf').value, start: $('start').value.trim(), end: $('end').value.trim() });
-const preview = () => { try { const { args } = buildArgs($('op').value, settings()); $('cmd').textContent = 'ffmpeg ' + args.join(' '); $('help').replaceChildren(...args.filter(x => ARG_HELP[x]).map(x => el('li', { textContent: `${x}: ${ARG_HELP[x]}` }))); } catch (e) { $('cmd').textContent = e.message; $('help').replaceChildren(); } };
+const preview = () => { try { const { args } = command(); $('cmd').textContent = 'ffmpeg ' + args.join(' '); $('help').replaceChildren(...args.filter(x => ARG_HELP[x]).map(x => el('li', { textContent: `${x}: ${ARG_HELP[x]}` }))); } catch (e) { $('cmd').textContent = e.message; $('help').replaceChildren(); } };
 $('copy').onclick = () => navigator.clipboard.writeText($('cmd').textContent).catch(say);
-['op', 'crf', 'start', 'end'].forEach(i => $(i).oninput = preview); preview();
+['op', 'crf', 'start', 'end', 'extra'].forEach(i => $(i).oninput = preview); preview();
 
 // 履歴 (IndexedDB)
 const db = new Promise((ok, ng) => { const r = indexedDB.open('file-empire', 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('history')) d.createObjectStore('history', { autoIncrement: true }); d.createObjectStore('presets'); }; r.onsuccess = () => ok(r.result); r.onerror = ng; });
 const store = async mode => (await db).transaction('history', mode).objectStore('history');
 async function showHistory() {
   const r = (await store('readonly')).getAll();
-  r.onsuccess = () => $('history').replaceChildren(...r.result.reverse().map(h => el('li', { textContent: `${h.date} ${h.label} ${h.status} ${h.seconds}秒 (${h.inputs.join(', ')} ${mb(h.inSize)} → ${mb(h.outSize)})` })));
+  r.onsuccess = () => { $('recent').replaceChildren(...r.result.slice(-5).reverse().map(h => el('li', { textContent: `${h.label} ${h.status}` }))); $('history').replaceChildren(...r.result.reverse().map(h => el('li', { textContent: `${h.date} ${h.label} ${h.status} ${h.seconds}秒 (${h.inputs.join(', ')} ${mb(h.inSize)} → ${mb(h.outSize)})` }))); };
 }
 showHistory().catch(say);
 
@@ -53,6 +83,10 @@ function render() {
     j.outputs.forEach(o => box.append(el('a', { href: o.url, download: o.name, textContent: `${o.name} を保存 (${mb(o.size)})`, onclick: e => save(e, o) }), el('br')));
     if (j.log) box.append(el('details', {}, el('summary', { textContent: 'ログ' }), el('pre', { textContent: j.log })));
     if (j.exec && ['失敗', '中止'].includes(j.status)) box.append(el('button', { textContent: '再試行', onclick: () => { Object.assign(j, { status: '待機中', cancelled: false, stop: null, log: '', progress: null, eta: '' }); render(); next(); } }));
+    if (j.media && j.status === '失敗') box.append(el('button', { textContent: '安全な設定で再試行（720p幅）', onclick: () => { Object.assign(j, { safe: true, status: '待機中', log: '', progress: null }); render(); next(); } }));
+    if (j.log) box.append(el('button', { textContent: '診断をコピー', onclick: () => navigator.clipboard.writeText(diag(j)).catch(say) }), el('a', { textContent: 'ログを保存', download: 'file-empire.log', href: 'data:text/plain;charset=utf-8,' + encodeURIComponent(diag(j)) }));
+    if (j.status === '完了') box.append(el('div', { textContent: `入力 ${mb(j.inputs.reduce((n, f) => n + f.size, 0))} → 出力 ${mb(j.outputs.reduce((n, o) => n + o.size, 0))}、${j.seconds}秒` }));
+    if (j.outputs.length > 1) box.append(el('button', { textContent: 'まとめてZIP', onclick: () => bundle(j) }));
     if (j.status !== '実行中') box.append(
       el('button', { textContent: '削除', onclick: () => { j.outputs.forEach(o => URL.revokeObjectURL(o.url)); jobs = jobs.filter(x => x !== j); render(); } }));
     return box;
@@ -75,6 +109,7 @@ async function next() {
     j.status = '完了';
   } catch (e) { j.status = j.cancelled ? '中止' : '失敗'; j.log += '\n' + (e.message || e); }
   if (j.secret || j.status === '完了') j.exec = null;
+  j.seconds = Math.round((Date.now() - t) / 1000);
   busy = false; render();
   try {
     (await store('readwrite')).add({ date: new Date().toLocaleString(), label: j.label, status: j.status, seconds: Math.round((Date.now() - t) / 1000), inputs: j.inputs.map(f => f.name), inSize: j.inputs.reduce((a, f) => a + f.size, 0), outSize: j.outputs.reduce((a, o) => a + o.size, 0) });
@@ -85,6 +120,7 @@ async function next() {
 
 async function ffmpeg(job, file, { args, ext }) {
   const { FFmpeg } = await import('../vendor/ffmpeg/lib/index.js');
+  $('engines').textContent = 'エンジン: FFmpeg 読み込み中';
   const ff = new FFmpeg(); // ジョブごとに作り直してメモリを解放
   job.stop = () => ff.terminate();
   ff.on('log', ({ message }) => { job.log = (job.log + '\n' + message).slice(-4000); });
@@ -92,9 +128,11 @@ async function ffmpeg(job, file, { args, ext }) {
   try {
     const url = p => new URL('../vendor/ffmpeg/core/' + p, import.meta.url).href;
     await ff.load({ coreURL: url('ffmpeg-core.js'), wasmURL: url('ffmpeg-core.wasm') });
+    $('engines').textContent = 'エンジン: FFmpeg 準備完了';
     if (job.cancelled) return [];
     await ff.writeFile('input', new Uint8Array(await file.arrayBuffer()));
-    if (await ff.exec(args)) throw new Error('FFmpegが失敗しました。ログを確認してください');
+    const safe = job.safe && ext !== 'mp3' ? ['-vf', "scale='min(1280,iw)':-2"] : [];
+    if (await ff.exec(withExtra({ args }, safe).args)) throw new Error('FFmpegが失敗しました。ログを確認してください');
     const data = await ff.readFile('out.' + ext);
     if (sniff(data) !== ext) throw new Error('出力の形式を確認できませんでした');
     return [{ name: file.name.replace(/\.[^.]*$/, '') + '_fe.' + ext, data }];
@@ -103,8 +141,10 @@ async function ffmpeg(job, file, { args, ext }) {
 $('run-media').onclick = () => {
   try {
     if (!files.length) throw new Error('ファイルを選んでください');
-    const op = $('op').value, cmd = buildArgs(op, settings());
-    files.forEach(f => add($('op').selectedOptions[0].text + ' ' + f.name, [f], j => ffmpeg(j, f, cmd)));
+    const op = $('op').value, cmd = command();
+    if (op === 'trim' && files.some(f => f.duration && Number(cmd.args[cmd.args.indexOf('-to') + 1]) > f.duration)) throw new Error('終了時間が動画の長さを超えています');
+    files.forEach(f => { add($('op').selectedOptions[0].text + ' ' + f.name, [f], j => ffmpeg(j, f, cmd)); jobs.at(-1).media = true; });
+    render();
     say();
   } catch (e) { say(e); }
 };
@@ -126,22 +166,36 @@ function archive(op, extra = {}) {
   if (!files.length) return say('ファイルを選んでください');
   const inputs = op === 'create' ? files : [files[0]];
   const msg = { op, format: $('fmt').value, level: $('level').value, password: $('pw').value, ...extra };
+  const name = $('aname').value.replace(/[\\/:*?"<>|]/g, '_') || 'archive';
   $('pw').value = ''; say();
   add({ create: '圧縮', list: '一覧', extract: '展開' }[op], inputs, async j => {
+    $('engines').textContent = 'エンジン: 7-Zip 実行中';
     const r = await zip(j, msg, inputs);
+    $('engines').textContent = 'エンジン: 7-Zip 準備完了';
+    if (op === 'create') r.outputs[0].name = name + '.' + msg.format;
     if (r.entries) {
-      $('entries').replaceChildren(...r.entries.filter(e => !e.dir).map(e => el('label', {}, el('input', { type: 'checkbox', checked: true, value: e.path }), ` ${e.path} (${mb(e.size)})${e.encrypted ? ' 暗号化' : ''}`, el('br'))));
+      const total = r.entries.reduce((n, e) => n + e.size, 0);
+      if (total > 2 ** 32 || total > inputs[0].size * 100) say('注意: 展開後のサイズが非常に大きい書庫です (' + mb(total) + ')');
+    }
+    if (r.entries) {
+      $('entries').replaceChildren(...r.entries.filter(e => !e.dir).map(e => el('label', {}, el('input', { type: 'checkbox', checked: true, value: e.path }), ` ${e.path} (${mb(e.size)}${e.packed ? '、圧縮後 ' + mb(e.packed) : ''}${e.modified ? '、' + e.modified.slice(0, 19) : ''})${e.encrypted ? ' 暗号化' : ''}`, el('br'))));
       location.hash = 'archive';
     }
     return r.outputs || [];
   }, !!msg.password);
 }
+$('all').onclick = () => { const b = [...$('entries').querySelectorAll('input')], on = b.some(x => !x.checked); b.forEach(x => x.checked = on); };
 $('create').onclick = () => archive('create');
 $('list').onclick = () => archive('list');
 $('extract').onclick = () => {
   const boxes = [...$('entries').querySelectorAll('input')];
   archive('extract', { selected: boxes.length ? boxes.filter(b => b.checked).map(b => b.value) : null });
 };
+const diag = j => `File Empire 0.1.2\n${navigator.userAgent}\n${j.media ? 'FFmpeg' : '7-Zip'} / ${j.label} / ${j.status}\n${j.log}`;
+async function bundle(j) {
+  const list = await Promise.all(j.outputs.map(async (o, i) => new File([await (await fetch(o.url)).blob()], j.outputs.findIndex(x => x.name === o.name) === i ? o.name : i + '_' + o.name)));
+  add('まとめてZIP', list, async job => (await zip(job, { op: 'create', format: 'zip', level: 5 }, list)).outputs);
+}
 // 保存
 async function save(e, o) {
   if (!window.showSaveFilePicker) return;

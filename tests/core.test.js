@@ -20,3 +20,5 @@ for (const [format, password] of [['zip', ''], ['7z', ''], ['7z', 'secret']]) te
 });
 import { sniff } from '../src/check.js';
 test('形式判定', () => { assert.equal(sniff(new Uint8Array([80, 75, 3, 4])), 'zip'); assert.equal(sniff(new Uint8Array([0, 0, 0, 32, 102, 116, 121, 112])), 'mp4'); });
+import { extraArgs } from '../src/args.js';
+test('追加引数の検証', () => { assert.deepEqual(extraArgs('-r 30'), ['-r', '30']); assert.throws(() => extraArgs('-i /etc/passwd')); });

@@ -24,6 +24,6 @@ export function parseList(text) {
   return body.split(/\n\s*\n/).map(b => Object.fromEntries(b.split('\n').filter(l => l.includes(' = ')).map(l => [l.slice(0, l.indexOf(' = ')), l.slice(l.indexOf(' = ') + 3)])))
     .filter(e => e.Path).map(e => {
       if (e['Symbolic Link'] || /(^|\s)l[rwx-]{9}/.test(e.Attributes || '')) throw new Error('リンクを含む書庫は展開できません');
-      return { path: safePath(e.Path), size: Number(e.Size || 0), dir: e.Folder === '+' || /^D/.test(e.Attributes || ''), encrypted: e.Encrypted === '+' };
+      return { path: safePath(e.Path), size: Number(e.Size || 0), packed: Number(e['Packed Size'] || 0), modified: e.Modified || '', dir: e.Folder === '+' || /^D/.test(e.Attributes || ''), encrypted: e.Encrypted === '+' };
     });
 }

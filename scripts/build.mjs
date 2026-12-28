@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 rmSync('dist', { recursive: true, force: true }); mkdirSync('dist/vendor/sevenzip', { recursive: true });
-for (const p of ['index.html', 'manifest.webmanifest', 'service-worker.js', 'assets', 'src']) cpSync(p, 'dist/' + p, { recursive: true });
+for (const p of ['index.html', 'manifest.webmanifest', 'service-worker.js', 'assets', 'src', 'licenses']) cpSync(p, 'dist/' + p, { recursive: true });
 cpSync('node_modules/@ffmpeg/ffmpeg/dist/esm', 'dist/vendor/ffmpeg/lib', { recursive: true });
 cpSync('node_modules/@ffmpeg/core/dist/esm', 'dist/vendor/ffmpeg/core', { recursive: true });
 for (const f of ['7zz.es6.js', '7zz.wasm']) cpSync('node_modules/7z-wasm/' + f, 'dist/vendor/sevenzip/' + f);
