@@ -1,6 +1,7 @@
 import { buildArgs } from './core.js';
 import { sniff, ARG_HELP } from './check.js';
 import { extraArgs, withExtra } from './args.js';
+import { parseCommand } from './cli.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = e => { $('msg').textContent = e?.message || e || ''; };
@@ -78,10 +79,11 @@ showHistory().catch(say);
 function render() {
   $('jobs').replaceChildren(...jobs.map(j => {
     const box = el('div', { className: 'job' }, el('div', { textContent: `${j.label}: ${j.status}` }));
+    if (j.status === '失敗') box.append(el('div', { textContent: j.reason }));
     if (j.status === '実行中' && j.eta) box.append(el('div', { textContent: j.eta }));
     if (j.status === '実行中') box.append(j.progress == null ? el('progress') : el('progress', { max: 1, value: j.progress }), el('button', { textContent: 'キャンセル', onclick: () => j.cancel() }));
     j.outputs.forEach(o => box.append(el('a', { href: o.url, download: o.name, textContent: `${o.name} を保存 (${mb(o.size)})`, onclick: e => save(e, o) }), el('br')));
-    if (j.log) box.append(el('details', {}, el('summary', { textContent: 'ログ' }), el('pre', { textContent: j.log })));
+    if (j.log) box.append(el('details', { open: !!j.cli }, el('summary', { textContent: 'ログ' }), el('pre', { textContent: j.log })));
     if (j.exec && ['失敗', '中止'].includes(j.status)) box.append(el('button', { textContent: '再試行', onclick: () => { Object.assign(j, { status: '待機中', cancelled: false, stop: null, log: '', progress: null, eta: '' }); render(); next(); } }));
     if (j.media && j.status === '失敗') box.append(el('button', { textContent: '安全な設定で再試行（720p幅）', onclick: () => { Object.assign(j, { safe: true, status: '待機中', log: '', progress: null }); render(); next(); } }));
     if (j.log) box.append(el('button', { textContent: '診断をコピー', onclick: () => navigator.clipboard.writeText(diag(j)).catch(say) }), el('a', { textContent: 'ログを保存', download: 'file-empire.log', href: 'data:text/plain;charset=utf-8,' + encodeURIComponent(diag(j)) }));
@@ -105,9 +107,9 @@ async function next() {
       j.cancel = () => { j.stop?.(); j.cancelled = true; ng(new Error('キャンセルしました')); };
       j.exec(j).then(ok, ng);
     });
-    j.outputs = out.map(o => { if (!o.data.length) throw new Error('出力が空です'); return { name: o.name, size: o.data.length, url: URL.createObjectURL(new Blob([o.data])) }; });
+    j.outputs = out.map(o => { if (!o.data.length) throw new Error('出力が空です'); return { path: o.path, name: o.name, size: o.data.length, url: URL.createObjectURL(new Blob([o.data])) }; });
     j.status = '完了';
-  } catch (e) { j.status = j.cancelled ? '中止' : '失敗'; j.log += '\n' + (e.message || e); }
+  } catch (e) { j.status = j.cancelled ? '中止' : '失敗'; j.reason = explain(e.message || String(e)); j.log += '\n' + (e.message || e); }
   if (j.secret || j.status === '完了') j.exec = null;
   j.seconds = Math.round((Date.now() - t) / 1000);
   busy = false; render();
@@ -193,9 +195,44 @@ $('extract').onclick = () => {
 };
 const diag = j => `File Empire 0.1.2\n${navigator.userAgent}\n${j.media ? 'FFmpeg' : '7-Zip'} / ${j.label} / ${j.status}\n${j.log}`;
 async function bundle(j) {
-  const list = await Promise.all(j.outputs.map(async (o, i) => new File([await (await fetch(o.url)).blob()], j.outputs.findIndex(x => x.name === o.name) === i ? o.name : i + '_' + o.name)));
+  const list = await Promise.all(j.outputs.map(async (o, i) => new File([await (await fetch(o.url)).blob()], j.outputs.findIndex(x => x.name === o.name) === i ? o.path || o.name : i + '_' + o.name)));
   add('まとめてZIP', list, async job => (await zip(job, { op: 'create', format: 'zip', level: 5 }, list)).outputs);
 }
+const explain = m => /memory|OOM/i.test(m) ? 'メモリ不足です。小さいファイルや低い解像度で試してください。' : /password/i.test(m) ? '入力エラー: パスワードを確認してください。' : /quota/i.test(m) ? '保存エラー: 空き容量が足りません。' : /load|fetch|読み込め/i.test(m) ? 'エンジンエラー: 読み込めませんでした。通信状態を確認して再試行してください。' : m.slice(0, 200);
+// コマンド
+async function ffmpegCli(job, inputs, args) {
+  const { FFmpeg } = await import('../vendor/ffmpeg/lib/index.js');
+  const ff = new FFmpeg();
+  job.stop = () => ff.terminate();
+  ff.on('log', ({ message }) => { job.log = (job.log + '\n' + message).slice(-6000); });
+  try {
+    const url = p => new URL('../vendor/ffmpeg/core/' + p, import.meta.url).href;
+    await ff.load({ coreURL: url('ffmpeg-core.js'), wasmURL: url('ffmpeg-core.wasm') });
+    for (const f of inputs) await ff.writeFile(f.name, new Uint8Array(await f.arrayBuffer()));
+    if (await ff.exec(args)) throw new Error('コマンドが失敗しました。ログを確認してください');
+    const made = (await ff.listDir('/')).filter(x => !x.isDir && !inputs.some(f => f.name === x.name));
+    return await Promise.all(made.map(async x => ({ name: x.name, data: await ff.readFile(x.name) })));
+  } finally { ff.terminate(); }
+}
+$('line').onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const line = e.target.value.trim(), print = t => { $('term').textContent += '\n' + t; };
+  if (!line) return;
+  e.target.value = '';
+  if (line === 'clear') return void ($('term').textContent = '');
+  if (line === 'help') return print('ffmpeg <引数>\n7z a|x|e|l|t <引数>\nls 選択中のファイル\nclear 画面を消す');
+  if (line === 'ls') return print(files.map(f => `${f.name}  ${mb(f.size)}`).join('\n') || 'ファイルが未選択です');
+  try {
+    const { cmd, args } = parseCommand(line), inputs = [...files], secret = args.some(x => x.startsWith('-p'));
+    if (!inputs.length) throw new Error('先にファイルを選んでください');
+    add(`${cmd} ${args[0]}`, inputs, async j => {
+      if (cmd === 'ffmpeg') return ffmpegCli(j, inputs, args);
+      const r = await zip(j, { op: 'cli', args }, inputs);
+      j.log = r.log || ''; return r.outputs || [];
+    }, secret);
+    jobs.at(-1).cli = true; render();
+  } catch (err) { print(err.message); }
+};
 // 保存
 async function save(e, o) {
   if (!window.showSaveFilePicker) return;
