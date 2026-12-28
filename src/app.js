@@ -1,4 +1,5 @@
 import { buildArgs } from './core.js';
+import { sniff, ARG_HELP } from './check.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const say = e => { $('msg').textContent = e?.message || e || ''; };
@@ -12,25 +13,31 @@ const route = () => {
 };
 addEventListener('hashchange', route); route();
 const setTheme = t => { document.documentElement.dataset.theme = t; localStorage.theme = t; };
-setTheme(localStorage.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+const system = () => matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+setTheme(localStorage.theme || system());
+$('tsel').value = localStorage.theme || 'system';
+$('tsel').onchange = e => { if (e.target.value === 'system') { document.documentElement.dataset.theme = system(); delete localStorage.theme; } else setTheme(e.target.value); };
 $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 function setFiles(list) {
   files = [...list]; $('entries').replaceChildren();
-  $('files').replaceChildren(...files.map(f => el('li', { textContent: `${f.name} (${mb(f.size)})` })));
+  $('files').replaceChildren(...files.map(f => el('li', { textContent: `${f.webkitRelativePath || f.name} (${mb(f.size)})` })));
+  [...$('files').children].forEach(async (li, i) => li.append(` 形式: ${sniff(new Uint8Array(await list[i].slice(0, 12).arrayBuffer()))}`));
   const total = files.reduce((a, f) => a + f.size, 0);
   say(total > 2 ** 30 ? '1GBを超えています。メモリ不足で失敗する可能性があります。' : '');
 }
+$('folder').onchange = e => setFiles(e.target.files);
 $('pick').onchange = e => setFiles(e.target.files);
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); setFiles(e.dataTransfer.files); });
 
 const settings = () => ({ crf: $('crf').value, start: $('start').value.trim(), end: $('end').value.trim() });
-const preview = () => { try { $('cmd').textContent = 'ffmpeg ' + buildArgs($('op').value, settings()).args.join(' '); } catch (e) { $('cmd').textContent = e.message; } };
+const preview = () => { try { const { args } = buildArgs($('op').value, settings()); $('cmd').textContent = 'ffmpeg ' + args.join(' '); $('help').replaceChildren(...args.filter(x => ARG_HELP[x]).map(x => el('li', { textContent: `${x}: ${ARG_HELP[x]}` }))); } catch (e) { $('cmd').textContent = e.message; $('help').replaceChildren(); } };
+$('copy').onclick = () => navigator.clipboard.writeText($('cmd').textContent).catch(say);
 ['op', 'crf', 'start', 'end'].forEach(i => $(i).oninput = preview); preview();
 
 // 履歴 (IndexedDB)
-const db = new Promise((ok, ng) => { const r = indexedDB.open('file-empire', 1); r.onupgradeneeded = () => r.result.createObjectStore('history', { autoIncrement: true }); r.onsuccess = () => ok(r.result); r.onerror = ng; });
+const db = new Promise((ok, ng) => { const r = indexedDB.open('file-empire', 2); r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains('history')) d.createObjectStore('history', { autoIncrement: true }); d.createObjectStore('presets'); }; r.onsuccess = () => ok(r.result); r.onerror = ng; });
 const store = async mode => (await db).transaction('history', mode).objectStore('history');
 async function showHistory() {
   const r = (await store('readonly')).getAll();
@@ -41,22 +48,24 @@ showHistory().catch(say);
 function render() {
   $('jobs').replaceChildren(...jobs.map(j => {
     const box = el('div', { className: 'job' }, el('div', { textContent: `${j.label}: ${j.status}` }));
+    if (j.status === '実行中' && j.eta) box.append(el('div', { textContent: j.eta }));
     if (j.status === '実行中') box.append(j.progress == null ? el('progress') : el('progress', { max: 1, value: j.progress }), el('button', { textContent: 'キャンセル', onclick: () => j.cancel() }));
-    j.outputs.forEach(o => box.append(el('a', { href: o.url, download: o.name, textContent: `${o.name} を保存 (${mb(o.size)})` }), el('br')));
+    j.outputs.forEach(o => box.append(el('a', { href: o.url, download: o.name, textContent: `${o.name} を保存 (${mb(o.size)})`, onclick: e => save(e, o) }), el('br')));
     if (j.log) box.append(el('details', {}, el('summary', { textContent: 'ログ' }), el('pre', { textContent: j.log })));
+    if (j.exec && ['失敗', '中止'].includes(j.status)) box.append(el('button', { textContent: '再試行', onclick: () => { Object.assign(j, { status: '待機中', cancelled: false, stop: null, log: '', progress: null, eta: '' }); render(); next(); } }));
     if (j.status !== '実行中') box.append(
       el('button', { textContent: '削除', onclick: () => { j.outputs.forEach(o => URL.revokeObjectURL(o.url)); jobs = jobs.filter(x => x !== j); render(); } }));
     return box;
   }));
 }
-function add(label, inputs, exec) {
-  jobs.push({ label, inputs, exec, status: '待機中', outputs: [], log: '', progress: null });
+function add(label, inputs, exec, secret) {
+  jobs.push({ secret, label, inputs, exec, status: '待機中', outputs: [], log: '', progress: null });
   location.hash = 'queue'; render(); next();
 }
 async function next() {
   const j = jobs.find(x => x.status === '待機中');
   if (busy || !j) return;
-  busy = true; j.status = '実行中'; const t = Date.now(); render();
+  busy = true; j.status = '実行中'; const t = j.t = Date.now(); render();
   try {
     const out = await new Promise((ok, ng) => {
       j.cancel = () => { j.stop?.(); j.cancelled = true; ng(new Error('キャンセルしました')); };
@@ -65,7 +74,8 @@ async function next() {
     j.outputs = out.map(o => { if (!o.data.length) throw new Error('出力が空です'); return { name: o.name, size: o.data.length, url: URL.createObjectURL(new Blob([o.data])) }; });
     j.status = '完了';
   } catch (e) { j.status = j.cancelled ? '中止' : '失敗'; j.log += '\n' + (e.message || e); }
-  j.exec = null; busy = false; render();
+  if (j.secret || j.status === '完了') j.exec = null;
+  busy = false; render();
   try {
     (await store('readwrite')).add({ date: new Date().toLocaleString(), label: j.label, status: j.status, seconds: Math.round((Date.now() - t) / 1000), inputs: j.inputs.map(f => f.name), inSize: j.inputs.reduce((a, f) => a + f.size, 0), outSize: j.outputs.reduce((a, o) => a + o.size, 0) });
     await showHistory();
@@ -78,14 +88,16 @@ async function ffmpeg(job, file, { args, ext }) {
   const ff = new FFmpeg(); // ジョブごとに作り直してメモリを解放
   job.stop = () => ff.terminate();
   ff.on('log', ({ message }) => { job.log = (job.log + '\n' + message).slice(-4000); });
-  ff.on('progress', ({ progress }) => { if (progress > 0 && progress <= 1) { job.progress = progress; render(); } });
+  ff.on('progress', ({ progress }) => { if (progress > 0 && progress <= 1) { job.progress = progress; const sec = (Date.now() - job.t) / 1000; job.eta = sec > 5 ? `経過 ${Math.round(sec)}秒 / 残り約 ${Math.round(sec * (1 - progress) / progress)}秒` : ''; render(); } });
   try {
     const url = p => new URL('../vendor/ffmpeg/core/' + p, import.meta.url).href;
     await ff.load({ coreURL: url('ffmpeg-core.js'), wasmURL: url('ffmpeg-core.wasm') });
     if (job.cancelled) return [];
     await ff.writeFile('input', new Uint8Array(await file.arrayBuffer()));
     if (await ff.exec(args)) throw new Error('FFmpegが失敗しました。ログを確認してください');
-    return [{ name: file.name.replace(/\.[^.]*$/, '') + '_fe.' + ext, data: await ff.readFile('out.' + ext) }];
+    const data = await ff.readFile('out.' + ext);
+    if (sniff(data) !== ext) throw new Error('出力の形式を確認できませんでした');
+    return [{ name: file.name.replace(/\.[^.]*$/, '') + '_fe.' + ext, data }];
   } finally { ff.terminate(); }
 }
 $('run-media').onclick = () => {
@@ -98,7 +110,7 @@ $('run-media').onclick = () => {
 };
 
 async function zip(job, msg, inputs) {
-  const data = await Promise.all(inputs.map(async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+  const data = await Promise.all(inputs.map(async f => ({ name: f.webkitRelativePath || f.name, data: new Uint8Array(await f.arrayBuffer()) })));
   const w = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
   job.stop = () => w.terminate();
   try {
@@ -122,7 +134,7 @@ function archive(op, extra = {}) {
       location.hash = 'archive';
     }
     return r.outputs || [];
-  });
+  }, !!msg.password);
 }
 $('create').onclick = () => archive('create');
 $('list').onclick = () => archive('list');
@@ -130,4 +142,46 @@ $('extract').onclick = () => {
   const boxes = [...$('entries').querySelectorAll('input')];
   archive('extract', { selected: boxes.length ? boxes.filter(b => b.checked).map(b => b.value) : null });
 };
-navigator.serviceWorker?.register('service-worker.js').catch(say);
+// 保存
+async function save(e, o) {
+  if (!window.showSaveFilePicker) return;
+  e.preventDefault();
+  try {
+    const w = await (await showSaveFilePicker({ suggestedName: o.name })).createWritable();
+    await w.write(await (await fetch(o.url)).blob()); await w.close();
+  } catch (err) { if (err.name !== 'AbortError') say(err); }
+}
+// プリセット
+const builtin = [['小さめ', 30], ['バランス', 23], ['高画質', 18]].map(([name, crf]) => ({ name, op: 'mp4', crf, start: '', end: '', builtin: true }));
+let user = [];
+const pstore = async mode => (await db).transaction('presets', mode).objectStore('presets');
+function clean(p) {
+  const q = { name: String(p.name).slice(0, 60), op: p.op, crf: Number(p.crf), start: String(p.start || ''), end: String(p.end || '') };
+  if (!['mp3', 'webm', 'mp4', 'trim'].includes(q.op)) throw new Error('不明な操作です');
+  buildArgs(q.op, q); return q;
+}
+function showPresets() {
+  $('presets').replaceChildren(...[...builtin, ...user].map(p => el('li', {}, p.name + ' ',
+    el('button', { textContent: '使う', onclick: () => { for (const k of ['op', 'crf', 'start', 'end']) $(k).value = p[k]; preview(); location.hash = 'media'; } }),
+    el('button', { textContent: '複製', onclick: () => setPresets([...user, { ...p, builtin: false, name: p.name + ' のコピー' }]) }),
+    ...p.builtin ? [] : [el('button', { textContent: '削除', onclick: () => setPresets(user.filter(x => x !== p)) })])));
+}
+async function setPresets(list) { user = list; showPresets(); try { (await pstore('readwrite')).put(list, 'user'); } catch (e) { say(e); } }
+pstore('readonly').then(s => { const r = s.get('user'); r.onsuccess = () => { user = r.result || []; showPresets(); }; }).catch(say);
+$('psave').onclick = () => { try { setPresets([...user, clean({ name: $('pname').value || '無題', op: $('op').value, ...settings() })]); say(); } catch (e) { say(e); } };
+$('pexport').onclick = () => { const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(user)])), download: 'file-empire-presets.json' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+$('pimport').onchange = async e => { try { setPresets([...user, ...JSON.parse(await e.target.files[0].text()).map(clean)]); say(); } catch (err) { say('読み込めませんでした: ' + err.message); } e.target.value = ''; };
+// 設定と状態
+$('clear').onclick = async () => { try { (await store('readwrite')).clear(); await showHistory(); say('履歴を削除しました'); } catch (e) { say(e); } };
+const status = async () => {
+  $('status').textContent = navigator.onLine ? 'オンライン' : 'オフライン';
+  const q = await navigator.storage?.estimate?.();
+  if (q) $('usage').textContent = `保存領域: ${mb(q.usage)} / ${mb(q.quota)}`;
+};
+addEventListener('online', status); addEventListener('offline', status); status();
+// 更新通知
+navigator.serviceWorker?.register('service-worker.js').then(reg => {
+  const ready = w => { $('update').hidden = false; $('update').onclick = () => { if (busy) return say('処理が終わってから更新してください'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('skip'); }; };
+  if (reg.waiting) ready(reg.waiting);
+  reg.onupdatefound = () => { const w = reg.installing; w.onstatechange = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ready(w); }; };
+}).catch(say);

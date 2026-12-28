@@ -18,3 +18,5 @@ for (const [format, password] of [['zip', ''], ['7z', ''], ['7z', 'secret']]) te
   const r = await sevenZip(SevenZip, { op: 'extract', files: [outputs[0]], password });
   assert.equal(new TextDecoder().decode(r.outputs[0].data), 'hello');
 });
+import { sniff } from '../src/check.js';
+test('形式判定', () => { assert.equal(sniff(new Uint8Array([80, 75, 3, 4])), 'zip'); assert.equal(sniff(new Uint8Array([0, 0, 0, 32, 102, 116, 121, 112])), 'mp4'); });
