@@ -22,7 +22,7 @@ export async function sevenZip(SevenZip, { op, files, format, level, password, s
   if (op === 'create') {
     if (password && format !== '7z') throw new Error('パスワードは7zでのみ使えます');
     z.FS.chdir('/in');
-    run(['a', '-t' + format, '-mx=' + Number(level), ...(password ? ['-p' + password, '-mhe=on'] : []), '/out.' + format, '.']);
+    run(['a', '-t' + format, ...(format === 'tar' ? [] : ['-mx=' + Number(level)]), ...(password ? ['-p' + password, '-mhe=on'] : []), '/out.' + format, '.']);
     return { outputs: [{ name: 'archive.' + format, data: z.FS.readFile('/out.' + format) }] };
   }
   if (op === 'cli') {
@@ -47,6 +47,10 @@ export async function sevenZip(SevenZip, { op, files, format, level, password, s
   const archive = '/in/' + safePath(files[0].name), pw = '-p' + (password || '');
   const entries = parseList(run(['l', '-slt', pw, archive]));
   if (op === 'list') return { entries };
+  if (!entries.length) { // gz や xz は一覧に名前が出ない
+    z.FS.mkdir('/out'); run(['x', '-y', pw, '-o/out', archive]);
+    return { outputs: z.FS.readdir('/out').filter(n => n !== '.' && n !== '..').map(n => ({ name: n, data: z.FS.readFile('/out/' + n) })) };
+  }
   const picked = entries.filter(e => !e.dir && (!selected || selected.includes(e.path)));
   if (picked.reduce((a, e) => a + e.size, 0) > 2 ** 31) throw new Error('展開後が2GBを超えるため中止しました');
   z.FS.mkdir('/out');
