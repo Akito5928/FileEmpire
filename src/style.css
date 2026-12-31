@@ -1,0 +1,11 @@
+:root{--bg:#f3f6fa;--card:#fff;--ink:#14233b;--line:#c9d3e3;--blue:#1d55d9;--tab:#f2b01e;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101a2c;--card:#18253c;--ink:#e6edf8;--line:#34466a;--blue:#6f9bff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI","Hiragino Sans",Meiryo,sans-serif}
+header,main{max-width:760px;margin:auto;padding:16px}header{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}header b{font-size:1.5rem}
+#drop{display:grid;place-items:center;padding:56px 16px;background:var(--card);border:2px dashed var(--blue);border-top:12px solid var(--tab);border-radius:4px 24px 4px 4px;cursor:pointer;text-align:center}
+#drop strong{font-size:1.4rem}#drop.over{background:var(--line)}#pick{opacity:0;height:1px}#drop:focus-within{outline:3px solid var(--blue)}
+section,details{margin:16px 0}ul{padding:0;list-style:none}li{padding:4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+select,input,button{font:inherit;padding:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#opts{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}#opts label{display:grid}#opts .wide{flex:1 1 100%}
+button{background:var(--blue);color:var(--card);cursor:pointer}button.sub{background:var(--card);color:var(--ink)}button:disabled{opacity:.4}
+progress{width:100%}pre{max-height:300px;overflow:auto;background:var(--card);padding:8px}a{color:var(--blue)}
