@@ -3,11 +3,11 @@
 <header><b>File Empire</b><span>ファイルは端末の外に送りません</span></header>
 <main>
 <label id="drop"><strong>ファイルをここに置く</strong><span>またはクリックして選択（動画・音声・画像・アーカイブ）</span><input id="pick" type="file" multiple></label>
-<ul id="files"></ul>
+<div id="favs"></div><ul id="files"></ul>
 <section><select id="op" aria-label="操作"></select><div id="opts"></div>
-<button id="run">実行する</button> <button id="cancel" class="sub">中止</button></section>
+<button id="run">実行する</button> <button id="cancel" class="sub">中止</button> <button id="savep" class="sub">お気に入りに登録</button> <label><input type="checkbox" id="mt">マルチスレッド</label></section><ul id="jobs"></ul>
 <p id="status" role="status"></p><progress id="bar" max="1" value="0"></progress>
-<ul id="out"></ul>
+<ul id="out"></ul><button id="dir" class="sub" hidden>結果をフォルダに保存</button>
 <details><summary>ログ</summary><pre id="log"></pre></details>
 <details><summary>コマンド履歴</summary><ul id="hist"></ul></details>
 </main><script type="module" src="app.js"></script></html>
