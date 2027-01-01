@@ -7,7 +7,7 @@ const F=(id,label,v='')=>[id,label,v];
 const PW=F('pw','パスワード'), SEL=F('sel','対象パス（空白区切り、空なら全部）'), EXTRA=F('extra','追加オプション');
 const Q=F('q','品質',['標準','高','軽量']), SS=F('ss','開始（秒）'), T=F('t','長さ（秒）');
 const OPS={
- convert:['変換・圧縮',F('fmt','形式',['mp4','webm','mkv','mov','mp3','m4a','opus','ogg','flac','wav','gif','png','jpg','webp']),Q,F('vc','映像コーデック(mp4/mkv/mov)',['H.264','H.265']),F('h','高さ(px)'),F('fps','FPS'),F('mute','音声',['あり','なし']),SS,T,EXTRA],
+ convert:['変換・圧縮',F('fmt','形式',['mp4','webm','mkv','mov','mp3','m4a','opus','ogg','flac','wav','gif','png','jpg','webp']),Q,F('vc','映像コーデック(mp4/mkv/mov)',['H.264','H.265']),F('h','高さ(px)'),F('fps','FPS'),F('mute','音声',['あり','なし']),SS,T,EXTRA,F('vb','映像ビットレート（例 2M）'),F('ab','音声ビットレート（例 192k）')],
  cut:['トリミング（再エンコードなし）',SS,T],
  split:['分割',F('t','区切り（秒）','60')],
  merge:['結合（同じ形式同士、一覧の順）'],
@@ -19,7 +19,7 @@ const OPS={
  burn:['字幕焼き込み（動画・字幕・フォントを追加）',F('font','フォント内の名前（例 Noto Sans JP）')],
  info:['詳細情報（ffprobe）'],
  ffcmd:['FFmpegコマンド',F('cmd','引数（入力は /in/名前、出力は /out/名前）')],
- create:['圧縮してアーカイブ作成',F('fmt','形式',['7z','zip','tar','wim','gz','bz2','xz']),F('mx','圧縮レベル',['5','0','1','3','7','9']),PW,F('he','ファイル名も暗号化(7z)',['しない','する']),F('vol','分割サイズ（例 100m）'),F('solid','ソリッド(7z)',['on','off']),EXTRA],
+ create:['圧縮してアーカイブ作成',F('fmt','形式',['7z','zip','tar','wim','gz','bz2','xz']),F('mx','圧縮レベル',['5','0','1','3','7','9']),PW,F('he','ファイル名も暗号化(7z)',['しない','する']),F('vol','分割サイズ（例 100m）'),F('solid','ソリッド(7z)',['on','off']),EXTRA,F('m0','圧縮方式（例 lzma2、ppmd、deflate）'),F('md','辞書サイズ（例 16m）'),F('fb','ワードサイズ')],
  x:['展開',PW,SEL], l:['内容を確認',PW], t:['整合性テスト',PW],
  h:['ハッシュ計算',F('alg','方式',['SHA256','CRC32','CRC64','MD5','SHA1','SHA512','SHA3-256','XXH64','BLAKE2sp'])],
  add:['アーカイブに追加（1番目がアーカイブ）',PW],
@@ -32,22 +32,34 @@ const OPS={
 const ARCH=/\.(7z|zip|rar|tar|gz|bz2|xz|wim|iso|cab|arj|lzh|dmg|vhdx?|vmdk|zst|001)$/i;
 for(const [k,v] of Object.entries(OPS)) $('#op').add(new Option(v[0],k));
 function fields(){
- $('#opts').replaceChildren(...OPS[$('#op').value].slice(1).map(([id,label,v])=>{
+ const els=OPS[$('#op').value].slice(1).map(([id,label,v])=>{
   const l=document.createElement('label'); l.textContent=label;
   const e=document.createElement(Array.isArray(v)?'select':'input'); e.id='o_'+id;
   if(Array.isArray(v)) v.forEach(x=>e.add(new Option(x))); else e.value=v;
   if(id==='pw') e.type='password';
   if(['cmd','extra','sel'].includes(id)) l.className='wide';
-  l.append(e); return l;}));
+  l.append(e); return l;});
+ const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra'].includes(l.lastChild.id));
+ const d=document.createElement('details'); d.className='wide'; d.append(Object.assign(document.createElement('summary'),{textContent:'詳細設定'}),...adv);
+ $('#opts').replaceChildren(...els.filter(l=>!adv.includes(l)),...(adv.length?[d]:[]));
 }
 $('#op').onchange=fields; fields();
 
 function addFiles(list){
  for(const f of list){let n=f.name,i=1; while(files.some(x=>x.name===n)) n=`${i++}_${f.name}`; files.push(new File([f],n));}
- if(files.length){$('#op').value=ARCH.test(files[0].name)?'x':'convert'; fields();}
+ if(files.length){filterOps(); $('#op').value=ARCH.test(files[0].name)?'x':'convert'; fields();}
  showFiles();
 }
+const MEDIA_OPS=['convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
+const ARCH_OPS=['x','l','t','h','add','del','rn','create','zcmd','bench','caps'];
+function filterOps(){
+ const ok=!files.length||$('#all').checked?null:ARCH.test(files[0].name)?ARCH_OPS:MEDIA_OPS;
+ for(const e of $('#op').options) e.hidden=e.disabled=!!ok&&!ok.includes(e.value);
+ if($('#op').selectedOptions[0]?.disabled){$('#op').value=ok[0]; fields();}
+}
+$('#all').onchange=()=>{filterOps(); preview();};
 function showFiles(){
+ filterOps(); queueMicrotask(preview);
  $('#files').replaceChildren(...files.map((f,i)=>{const li=document.createElement('li'),b=document.createElement('button');
   b.className='sub'; b.textContent='外す'; b.onclick=()=>{files.splice(i,1);showFiles();};
   li.append(`${f.name}（${(f.size/1048576).toFixed(1)} MB） `,b); return li;}));
@@ -68,25 +80,10 @@ function emit(name,data){
  const li=document.createElement('li'); li.append(a); $('#out').append(li);
 }
 
-async function runFF(op,o,input){
- const ff=new FFmpeg(); let text=[];
- cancelFn=()=>ff.terminate();
- ff.on('log',({message})=>{log(message);text.push(message);});
- ff.on('progress',({progress})=>{if(progress>=0&&progress<=1)$('#bar').value=progress;});
- try{
-  const mt=$('#mt').checked||o.vc==='H.265';
-  if(mt&&!crossOriginIsolated) throw new Error('マルチスレッドを使うにはページを一度再読み込みしてください（非対応ブラウザでは使えません）');
-  const dir=base+(mt?'core-mt/':'core/'), core=dir+(!mt&&'Suspending' in WebAssembly?'ffmpeg-core-jspi':'ffmpeg-core');
-  await ff.load({coreURL:core+'.js',wasmURL:core+'.wasm'});
-  if(op==='caps'){await ff.exec(['-hide_banner','-'+o.kind]); $('#log').closest('details').open=true; return;}
-  await ff.createDir('/in'); await ff.createDir('/out');
-  if(input.length) await ff.mount('WORKERFS',{files:input},'/in');
+function ffArgs(op,o,input){
+ const pre=[];
   const src='/in/'+input[0]?.name, stem=input[0]?.name.replace(/\.[^.]+$/,'')||'output', ext=input[0]?.name.split('.').pop();
   const trim=[...(o.ss?['-ss',o.ss]:[]),...(o.t?['-t',o.t]:[])];
-  if(op==='info'){
-   await ff.ffprobe(['-v','error','-show_format','-show_streams','-show_chapters','-of','json',src,'-o','/out/info.json']);
-   log(new TextDecoder().decode(await ff.readFile('/out/info.json'))); $('#log').closest('details').open=true;
-  }else{
    let a;
    if(op==='convert'){
     const q={'高':0,'標準':1,'軽量':2}[o.q], vf=[]; a=[...trim,'-i',src];
@@ -104,15 +101,15 @@ async function runFF(op,o,input){
     const pick=r=>input.find(f=>r.test(f.name)), v=pick(/\.(mp4|mkv|mov|webm|avi)$/i), s=pick(/\.(srt|ass|vtt)$/i), font=pick(/\.(ttf|otf|ttc)$/i);
     if(!v||!s||!font) throw new Error('動画、字幕（srt/ass/vtt）、フォント（ttf/otf/ttc）を追加してください');
     const sp='/sub.'+s.name.split('.').pop().toLowerCase();
-    await ff.writeFile(sp,new Uint8Array(await s.arrayBuffer())); await ff.createDir('/fonts');
-    await ff.writeFile('/fonts/font.'+font.name.split('.').pop(),new Uint8Array(await font.arrayBuffer()));
+    pre.push([sp,s]);
+    pre.push(['/fonts/font.'+font.name.split('.').pop(),font]);
     const style=o.font?`:force_style='FontName=${o.font.replace(/[':,\\]/g,'')}'`:'';
     a=['-i','/in/'+v.name,'-vf',`subtitles=${sp}:fontsdir=/fonts${style}`,'-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac',`/out/${v.name.replace(/\.[^.]+$/,'')}_burn.mp4`];
    }
    if(op==='cut') a=[...trim,'-i',src,'-map','0','-c','copy',`/out/${stem}_cut.${ext}`];
    if(op==='split') a=['-i',src,'-map','0','-c','copy','-f','segment','-segment_time',o.t,'-reset_timestamps','1',`/out/${stem}_%03d.${ext}`];
    if(op==='merge'){
-    await ff.writeFile('/list.txt',input.map(f=>`file '/in/${f.name.replace(/'/g,"'\\''")}'`).join('\n'));
+    pre.push(['/list.txt',input.map(f=>`file '/in/${f.name.replace(/'/g,"'\\''")}'`).join('\n')]);
     a=['-f','concat','-safe','0','-i','/list.txt','-c','copy',`/out/merged.${ext}`];
    }
    if(op==='audio') a=['-i',src,'-vn',`/out/${stem}.${o.fmt}`];
@@ -120,9 +117,38 @@ async function runFF(op,o,input){
    if(op==='subx') a=['-i',src,'-map',`0:s:${+o.n}`,`/out/${stem}.${o.fmt}`];
    if(op==='suba') a=['-i',src,'-i','/in/'+input[1]?.name,'-map','0','-map','1','-c','copy','-c:s',ext==='mp4'?'mov_text':'copy',`/out/${stem}_sub.${ext}`];
    if(op==='meta') a=['-i',src,'-map','0','-c','copy',...(o.strip==='消す'?['-map_metadata','-1']:[]),...(o.title?['-metadata','title='+o.title]:[]),`/out/${stem}_meta.${ext}`];
+   if(op==='convert'){
+    if(o.vb){const c=a.indexOf('-crf'); if(c>=0) a.splice(c,2); const b=a.indexOf('-b:v'); if(b>=0) a.splice(b,2); a.splice(a.length-1,0,'-b:v',o.vb);}
+    if(o.ab) a.splice(a.length-1,0,'-b:a',o.ab);
+   }
    if(op==='ffcmd') a=argv(o.cmd);
+ return {a,pre};
+}
+async function runFF(op,o,input){
+ const ff=new FFmpeg(); let text=[];
+ cancelFn=()=>ff.terminate();
+ ff.on('log',({message})=>{log(message);text.push(message);});
+ ff.on('progress',({progress})=>{if(progress>=0&&progress<=1)$('#bar').value=progress;});
+ try{
+  const mt=$('#mt').checked||o.vc==='H.265';
+  if(mt&&!crossOriginIsolated) throw new Error('マルチスレッドを使うにはページを一度再読み込みしてください（非対応ブラウザでは使えません）');
+  const dir=base+(mt?'core-mt/':'core/'), core=dir+(!mt&&'Suspending' in WebAssembly?'ffmpeg-core-jspi':'ffmpeg-core');
+  await ff.load({coreURL:core+'.js',wasmURL:core+'.wasm'});
+  if(op==='caps'){await ff.exec(['-hide_banner','-'+o.kind]); $('#log').closest('details').open=true; return;}
+  await ff.createDir('/in'); await ff.createDir('/out');
+  if(input.length) await ff.mount('WORKERFS',{files:input},'/in');
+  if(op==='info'){
+   await ff.ffprobe(['-v','error','-show_format','-show_streams','-show_chapters','-of','json',src,'-o','/out/info.json']);
+   log(new TextDecoder().decode(await ff.readFile('/out/info.json'))); $('#log').closest('details').open=true;
+  }else{
+   const {a,pre}=ffArgs(op,o,input);
+   for(const [path,d] of pre){ if(path.startsWith('/fonts/')) await ff.createDir('/fonts'); await ff.writeFile(path,typeof d==='string'?d:new Uint8Array(await d.arrayBuffer())); }
+   const opfs=$('#opfs').checked&&['convert','cut','merge','audio','suba','burn','meta'].includes(op);
+   let tmp, name;
+   if(opfs){name=a.at(-1).split('/').pop(); tmp=`fe-out-${Date.now()}-${name}`; a[a.length-1]='/opfs/'+tmp;}
    const code=await ff.exec(['-hide_banner','-y',...a]);
    if(code!==0) throw new Error(`FFmpegが失敗しました（コード ${code}）。ログを確認してください`);
+   if(opfs) emit(name,await(await(await navigator.storage.getDirectory()).getFileHandle(tmp)).getFile());
   }
   for(const e of await ff.listDir('/out')) if(!e.isDir) emit(e.name,await ff.readFile('/out/'+e.name));
  }finally{ff.terminate();}
@@ -220,3 +246,17 @@ $('#dir').onclick=async()=>{
  }catch(e){if(e.name!=='AbortError') $('#status').textContent='保存できませんでした: '+e.message;}
 };
 navigator.serviceWorker?.register('sw.js');
+
+const quote=x=>/[\s"']/.test(x)?JSON.stringify(x):x;
+function preview(){
+ const op=$('#op').value, o=values(op); delete o.pw;
+ try{
+  if(!files.length&&!['ffcmd','zcmd','bench'].includes(op)) return $('#preview').textContent='';
+  const z=ZIP.includes(op);
+  if(['info','caps'].includes(op)) return $('#preview').textContent='';
+  $('#preview').textContent=(z?['7zz',...args7z(op,o,files).args]:['ffmpeg',...ffArgs(op,o,files).a]).map(x=>quote(z?x.replace(/^-p.+/,'-p***'):x)).join(' ');
+ }catch(e){$('#preview').textContent=e.message;}
+}
+$('section').addEventListener('input',e=>{if(e.target.id!=='op') preview();}); $('#op').addEventListener('change',preview);
+// 前回の一時出力を削除する
+navigator.storage?.getDirectory().then(async d=>{for await(const n of d.keys()) if(n.startsWith('fe-out-')) d.removeEntry(n).catch(()=>{});});
