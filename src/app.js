@@ -26,6 +26,7 @@ const OPS={
  bsf:['Bitstream Filter',F('name','名前（例 h264_mp4toannexb）'),F('to','対象',['v','a']),F('fmt','出力形式（空なら同じ）')],
  seq:['連番画像から動画（一覧の順）',F('fps','1秒あたりの枚数','10')],
  filter:['全フィルター（名前を指定）',F('name','フィルター名'),F('arg','引数（例 sigma=3）'),F('fmt','出力形式（空なら同じ）')],
+ complex:['複数入力フィルター',F('graph','filter_complex（例 [0:v][1:v]hstack[v]）'),F('map','出力ラベル','[v]'),F('fmt','出力形式','mp4')],
  info:['詳細情報（ffprobe）'],
  ffcmd:['FFmpegコマンド',F('cmd','引数（入力は /in/名前、出力は /out/名前）')],
  create:['圧縮してアーカイブ作成',F('fmt','形式',['7z','zip','tar','wim','gz','bz2','xz']),F('mx','圧縮レベル',['5','0','1','3','7','9']),PW,F('he','ファイル名も暗号化(7z)',['しない','する']),F('vol','分割サイズ（例 100m）'),F('solid','ソリッド(7z)',['on','off']),EXTRA,F('m0','圧縮方式（例 lzma2、ppmd、deflate）'),F('md','辞書サイズ（例 16m）'),F('fb','ワードサイズ')],
@@ -90,7 +91,7 @@ async function analyze(){
   filterOps();
  }catch(e){log(e.message||String(e));}finally{ff.terminate();}
 }
-const MEDIA_OPS=['stream','chapter','bsf','seq','filter','edit','overlay','mix','gen','convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
+const MEDIA_OPS=['complex','stream','chapter','bsf','seq','filter','edit','overlay','mix','gen','convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
 const ARCH_OPS=['x','l','t','h','add','del','rn','create','zcmd','bench','caps'];
 function filterOps(){
  const ok=!files.length||$('#all').checked?null:files[0].arch?ARCH_OPS:MEDIA_OPS;
@@ -202,7 +203,7 @@ function ffArgs(op,o,input){
     pre.push(['/ch.txt',';FFMETADATA1\n'+c.map(([t,n],i)=>`[CHAPTER]\nTIMEBASE=1/1000\nSTART=${t}\nEND=${c[i+1]?.[0]??t+1000}\ntitle=${n}`).join('\n')]);
     a=['-i',src,'-f','ffmetadata','-i','/ch.txt','-map','0','-map_chapters','1','-c','copy',`/out/${stem}_ch.${ext}`];
    }
-   if(op==='bsf') a=['-i',src,'-map','0','-c','copy','-bsf:'+o.to,o.name,`/out/${stem}_bsf.${o.fmt||ext}`];
+   if(op==='bsf') a=['-i',src,'-map',o.fmt?'0:'+o.to:'0','-c','copy','-bsf:'+o.to,o.name,`/out/${stem}_bsf.${o.fmt||ext}`];
    if(op==='seq'){
     const q=f=>`file '/in/${f.name.replace(/'/g,"'\\''")}'\nduration ${1/(+o.fps||10)}`;
     pre.push(['/seq.txt',input.map(q).join('\n')]);
@@ -212,6 +213,7 @@ function ffArgs(op,o,input){
     const f=FILTERS.find(x=>x.name===o.name); if(!f) throw new Error('入力欄の候補からフィルターを選んでください');
     a=['-i',src,f.type==='A'?'-af':'-vf',o.name+(o.arg?'='+o.arg:''),`/out/${stem}_${o.name}.${o.fmt||ext}`];
    }
+   if(op==='complex') a=[...input.flatMap(f=>['-i','/in/'+f.name]),'-filter_complex',o.graph,'-map',o.map,`/out/complex.${o.fmt}`];
    if(op==='ffcmd') a=argv(o.cmd);
  return {a,pre};
 }
@@ -229,12 +231,13 @@ async function runFF(op,o,input){
   await ff.createDir('/in'); await ff.createDir('/out');
   if(input.length) await ff.mount('WORKERFS',{files:input},'/in');
   if(op==='info'){
+   const src='/in/'+input[0].name;
    await ff.ffprobe(['-v','error','-show_format','-show_streams','-show_chapters','-of','json',src,'-o','/out/info.json']);
    log(new TextDecoder().decode(await ff.readFile('/out/info.json'))); $('#log').closest('details').open=true;
   }else{
    const {a,pre}=ffArgs(op,o,input);
    for(const [path,d] of pre){ if(path.startsWith('/fonts/')) await ff.createDir('/fonts'); await ff.writeFile(path,typeof d==='string'?d:new Uint8Array(await d.arrayBuffer())); }
-   const opfs=$('#opfs').checked&&['convert','cut','merge','audio','suba','burn','meta','edit','overlay','mix','stream','chapter','bsf','seq','filter'].includes(op);
+   const opfs=$('#opfs').checked&&['convert','cut','merge','audio','suba','burn','meta','edit','overlay','mix','stream','chapter','bsf','seq','filter','complex'].includes(op);
    let tmp, name;
    if(opfs){name=a.at(-1).split('/').pop(); tmp=`fe-out-${Date.now()}-${name}`; a[a.length-1]='/opfs/'+tmp;}
    const code=await ff.exec(['-hide_banner','-y',...a]);
@@ -276,10 +279,10 @@ function args7z(op,o,input){
   if(o.vol) a.push('-v'+o.vol);
   return {args:[...a,...argv(o.extra)]};
  }
- const arc='/out/'+base_(input[0].name);
- if(op==='add') return {copy:base_(input[0].name),args:['a',arc,...input.slice(1).map(f=>'/in/'+f.name),p]};
- if(op==='del'){if(!sel.length) throw new Error('削除するパスを入力してください'); return {copy:base_(input[0].name),args:['d',arc,p,'--',...sel]};}
- return {copy:base_(input[0].name),args:['rn',arc,p,'--',o.from,o.to]};
+ const arc='/out/'+base_(input[0].name), pu=o.pw?[p]:[]; // 更新系で空の-pを渡すと入力待ちで中断する
+ if(op==='add') return {copy:base_(input[0].name),args:['a',arc,...input.slice(1).map(f=>'/in/'+f.name),...pu]};
+ if(op==='del'){if(!sel.length) throw new Error('削除するパスを入力してください'); return {copy:base_(input[0].name),args:['d',arc,...pu,'--',...sel]};}
+ return {copy:base_(input[0].name),args:['rn',arc,...pu,'--',o.from,o.to]};
 }
 
 const EACH=['stream','chapter','bsf','filter','edit','convert','cut','split','audio','frames','subx','meta','info','x','l','t'];
