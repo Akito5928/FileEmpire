@@ -32,6 +32,15 @@ with sync_playwright() as p:
   run(g,'merge',['av.mp4','av.mp4']);run(g,'overlay',['v.mp4','p.png'],{'key':'0x00ff00'});run(g,'mix',['a.wav','b.wav'])
   run(g,'bsf',['av.mp4'],{'name':'h264_mp4toannexb','fmt':'h264'});run(g,'seq',['p.png']);run(g,'filter',['a.wav'],{'name':'volume'})
   run(g,'complex',['v.mp4','v.mp4'],{'graph':'[0:v][1:v]hstack[v]'})
+  run(g,'edit',['av.mp4'],{'fout':'0.3'});run(g,'edit',['v.mp4','f.ttf'],{'text':"テスト: 'A', 100%"});run(g,'edit',['a.wav'],{'eq1000':'3'})
+  run(g,'overlay',['v.mp4','p.png'],{'w':'80','alpha':'0.5','key':'0x00ff00'})
+  try:
+    g.goto('http://localhost:8765/');g.set_input_files('#pick','fx/a.wav');g.wait_for_selector('#probe:has-text("audio")');g.select_option('#op','chain')
+    for n,v in [('volume','0.5'),('highpass','f=200')]:
+      g.fill('#o_name',n);g.fill('#o_arg',v);g.click('#chainadd')
+    g.click('#run');g.wait_for_function("/完了しました|失敗/.test(document.querySelector('#status').textContent)")
+    assert g.inner_text('#status')=='完了しました',g.text_content('#log')[-300:];print('ok chain')
+  except Exception as e: bad.append('chain');print('NG chain',str(e)[:300])
   run(g,'create',['a.wav','b.wav'],save='x.7z')
   for op in ['x','l','t','h']: run(g,op,['x.7z'])
   run(g,'add',['x.7z','s.srt']);run(g,'del',['x.7z'],{'sel':'b.wav'});run(g,'rn',['x.7z'],{'from':'a.wav','to':'c.wav'})

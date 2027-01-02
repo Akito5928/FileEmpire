@@ -17,8 +17,10 @@ const OPS={
  suba:['字幕追加（1番目が動画、2番目が字幕）'],
  meta:['メタデータ',F('title','タイトル'),F('strip','既存情報',['残す','消す'])],
  burn:['字幕焼き込み（動画・字幕・フォントを追加）',F('font','フォント内の名前（例 Noto Sans JP）')],
- edit:['編集・フィルター',F('crop','クロップ（幅:高さ:x:y）'),F('rot','回転・反転',['なし','右90°','左90°','180°','左右反転','上下反転']),F('bri','明るさ（-1〜1）'),F('con','コントラスト（1が標準）'),F('sat','彩度（1が標準）'),F('blur','ぼかし（例 3）'),F('sharp','シャープ（例 1）'),F('dn','映像ノイズ除去',['なし','あり']),F('speed','速度（0.5〜2）'),F('vol','音量（例 1.5、-6dB）'),F('norm','音量の正規化',['なし','あり']),F('adn','音声ノイズ除去',['なし','あり']),F('bass','低音（dB）'),F('treble','高音（dB）'),F('fade','フェードイン（秒）')],
- overlay:['合成・透かし・クロマキー（1番目が土台、2番目を重ねる）',F('x','横位置','W-w-10'),F('y','縦位置','H-h-10'),F('key','抜く色（例 0x00ff00、空なら抜かない）')],
+ edit:['編集・フィルター',F('crop','クロップ（幅:高さ:x:y）'),F('rot','回転・反転',['なし','右90°','左90°','180°','左右反転','上下反転']),F('bri','明るさ（-1〜1）'),F('con','コントラスト（1が標準）'),F('sat','彩度（1が標準）'),F('blur','ぼかし（例 3）'),F('sharp','シャープ（例 1）'),F('dn','映像ノイズ除去',['なし','あり']),F('speed','速度（0.5〜2）'),F('vol','音量（例 1.5、-6dB）'),F('norm','音量の正規化',['なし','あり']),F('adn','音声ノイズ除去',['なし','あり']),F('bass','低音（dB）'),F('treble','高音（dB）'),F('fade','フェードイン（秒）'),F('fout','フェードアウト（秒）'),F('text','文字入れ（フォントファイルも追加）'),F('size','文字サイズ','32'),F('color','文字色','white'),F('tx','文字の横位置','(w-text_w)/2'),F('ty','文字の縦位置','h-text_h-20'),
+  ...[60,170,350,1000,3500,10000].map(f=>F('eq'+f,`イコライザー ${f}Hz（dB）`))],
+ chain:['フィルターを順につなげる',F('name','フィルター名'),F('arg','引数'),F('fmt','出力形式（空なら同じ）')],
+ overlay:['合成・透かし・クロマキー（1番目が土台、2番目を重ねる）',F('x','横位置','W-w-10'),F('y','縦位置','H-h-10'),F('key','抜く色（例 0x00ff00、空なら抜かない）'),F('w','重ねる側の幅(px)'),F('alpha','不透明度（0〜1）')],
  mix:['音声ミックス'],
  gen:['生成（テスト映像・単色・音）',F('src','種類',['testsrc','color','sine','noise']),F('t','長さ（秒）','5'),F('v','色または周波数','blue')],
  stream:['ストリーム選択',F('map','残すストリーム（例 0:v:0 0:a:1）','0')],
@@ -42,15 +44,16 @@ const OPS={
 const ARCH=/\.(7z|zip|rar|tar|gz|bz2|xz|wim|iso|cab|arj|lzh|dmg|vhdx?|vmdk|zst|001)$/i;
 for(const [k,v] of Object.entries(OPS)) $('#op').add(new Option(v[0],k));
 function fields(){
+ $('#chain').hidden=$('#op').value!=='chain';
  const els=OPS[$('#op').value].slice(1).map(([id,label,v])=>{
   const l=document.createElement('label'); l.textContent=label;
   const e=document.createElement(Array.isArray(v)?'select':'input'); e.id='o_'+id;
   if(Array.isArray(v)) v.forEach(x=>e.add(new Option(x))); else e.value=v;
   if(id==='pw') e.type='password';
   if(['cmd','extra','sel'].includes(id)) l.className='wide';
-  if(id==='name'&&$('#op').value==='filter') e.setAttribute('list','filters');
+  if(id==='name'&&['filter','chain'].includes($('#op').value)) e.setAttribute('list','filters');
   l.append(e); return l;});
- const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra','o_th','o_mmt'].includes(l.lastChild.id));
+ const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra','o_th','o_mmt',...[60,170,350,1000,3500,10000].map(f=>'o_eq'+f)].includes(l.lastChild.id));
  const d=document.createElement('details'); d.className='wide'; d.append(Object.assign(document.createElement('summary'),{textContent:'詳細設定'}),...adv);
  $('#opts').replaceChildren(...els.filter(l=>!adv.includes(l)),...(adv.length?[d]:[]));
 }
@@ -91,7 +94,7 @@ async function analyze(){
   filterOps();
  }catch(e){log(e.message||String(e));}finally{ff.terminate();}
 }
-const MEDIA_OPS=['complex','stream','chapter','bsf','seq','filter','edit','overlay','mix','gen','convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
+const MEDIA_OPS=['chain','complex','stream','chapter','bsf','seq','filter','edit','overlay','mix','gen','convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
 const ARCH_OPS=['x','l','t','h','add','del','rn','create','zcmd','bench','caps'];
 function filterOps(){
  const ok=!files.length||$('#all').checked?null:files[0].arch?ARCH_OPS:MEDIA_OPS;
@@ -127,6 +130,13 @@ function emit(name,data){
  const li=document.createElement('li'); li.append(a); $('#out').append(li);
 }
 
+const FONT=/\.(ttf|otf|ttc)$/i; let chain=[];
+function showChain(){
+ $('#chainlist').replaceChildren(...chain.map((c,i)=>{const li=document.createElement('li'); li.append(c.text+' ');
+  for(const [label,fn] of [['上へ',()=>{if(i) chain.splice(i-1,0,...chain.splice(i,1));}],['削除',()=>chain.splice(i,1)]]){
+   const b=Object.assign(document.createElement('button'),{type:'button',className:'sub',textContent:label}); b.onclick=()=>{fn();showChain();preview();}; li.append(b);}
+  return li;}));
+}
 function ffArgs(op,o,input){
  const pre=[];
   const src='/in/'+input[0]?.name, stem=input[0]?.name.split('/').pop().replace(/\.[^.]+$/,'')||'output', ext=input[0]?.name.split('.').pop();
@@ -179,6 +189,13 @@ function ffArgs(op,o,input){
     if(o.vol) af.push('volume='+o.vol); if(o.norm==='あり') af.push('loudnorm'); if(o.adn==='あり') af.push('afftdn');
     if(o.bass) af.push('bass=g='+o.bass); if(o.treble) af.push('treble=g='+o.treble);
     if(o.fade){v.push('fade=t=in:d='+o.fade); af.push('afade=t=in:d='+o.fade);}
+    for(const f of [60,170,350,1000,3500,10000]) if(o['eq'+f]) af.push(`equalizer=f=${f}:t=o:w=1:g=${+o['eq'+f]}`);
+    if(o.fout){const d=+o.fout, st=Math.max(0,(o.dur||d)/(+o.speed||1)-d); v.push(`fade=t=out:st=${st}:d=${d}`); af.push(`afade=t=out:st=${st}:d=${d}`);}
+    if(o.text&&!audio){
+     const font=input.find(f=>FONT.test(f.name)); if(!font) throw new Error('文字入れにはフォントファイル（ttf/otf/ttc）も追加してください');
+     const fp='/fonts/font.'+font.name.split('.').pop(); pre.push([fp,font],['/text.txt',o.text]);
+     v.push(`drawtext=fontfile=${fp}:textfile=/text.txt:expansion=none:fontsize=${+o.size||32}:fontcolor=${o.color}:x=${o.tx}:y=${o.ty}`);
+    }
     a=['-i',src];
     if(!audio&&v.length) a.push('-vf',v.join(','));
     if(af.length) a.push('-af',af.join(','));
@@ -187,7 +204,8 @@ function ffArgs(op,o,input){
    }
    if(op==='overlay'){
     if(!input[1]) throw new Error('ファイルを2つ追加してください');
-    const over=o.key?`[1:v]chromakey=${o.key}:0.15:0.05[k];[0:v][k]`:'[0:v][1:v]';
+    const top=[o.key&&`chromakey=${o.key}:0.15:0.05`,o.alpha&&`format=rgba,colorchannelmixer=aa=${+o.alpha}`,o.w&&`scale=${+o.w}:-1`].filter(Boolean).join(',');
+    const over=top?`[1:v]${top}[k];[0:v][k]`:'[0:v][1:v]';
     a=['-i',src,'-i','/in/'+input[1].name,'-filter_complex',`${over}overlay=${o.x}:${o.y}[v]`,'-map','[v]','-map','0:a?','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p',`/out/${stem}_overlay.mp4`];
    }
    if(op==='mix'){
@@ -216,6 +234,11 @@ function ffArgs(op,o,input){
     a=['-i',src,f.type==='A'?'-af':'-vf',o.name+(o.arg?'='+o.arg:''),`/out/${stem}_${o.name}.${o.fmt||ext}`];
    }
    if(op==='complex') a=[...input.flatMap(f=>['-i','/in/'+f.name]),'-filter_complex',o.graph,'-map',o.map,`/out/complex.${o.fmt}`];
+   if(op==='chain'){
+    if(!chain.length) throw new Error('フィルターを「この順番に追加」してください');
+    const join=t=>chain.filter(c=>c.type===t).map(c=>c.text).join(',');
+    a=['-i',src,...(join('V')?['-vf',join('V')]:[]),...(join('A')?['-af',join('A')]:[]),`/out/${stem}_chain.${o.fmt||ext}`];
+   }
    if(op==='ffcmd') a=argv(o.cmd);
  return {a,pre};
 }
@@ -237,9 +260,13 @@ async function runFF(op,o,input){
    await ff.ffprobe(['-v','error','-show_format','-show_streams','-show_chapters','-of','json',src,'-o','/out/info.json']);
    log(new TextDecoder().decode(await ff.readFile('/out/info.json'))); $('#log').closest('details').open=true;
   }else{
+   if(op==='edit'&&o.fout){
+    await ff.ffprobe(['-v','error','-show_entries','format=duration','-of','csv=p=0','/in/'+input[0].name,'-o','/dur.txt']);
+    o={...o,dur:+new TextDecoder().decode(await ff.readFile('/dur.txt'))||0};
+   }
    const {a,pre}=ffArgs(op,o,input);
    for(const [path,d] of pre){ if(path.startsWith('/fonts/')) await ff.createDir('/fonts'); await ff.writeFile(path,typeof d==='string'?d:new Uint8Array(await d.arrayBuffer())); }
-   const opfs=$('#opfs').checked&&['convert','cut','merge','audio','suba','burn','meta','edit','overlay','mix','stream','chapter','bsf','seq','filter','complex'].includes(op);
+   const opfs=$('#opfs').checked&&['convert','cut','merge','audio','suba','burn','meta','edit','overlay','mix','stream','chapter','bsf','seq','filter','complex','chain'].includes(op);
    let tmp, name;
    if(opfs){name=a.at(-1).split('/').pop(); tmp=`fe-out-${Date.now()}-${name}`; a[a.length-1]='/opfs/'+tmp;}
    const code=await ff.exec(['-hide_banner','-y',...a]);
@@ -290,7 +317,7 @@ function args7z(op,o,input){
  return {copy:base_(input[0].name),args:['rn',arc,...pu,'--',o.from,o.to]};
 }
 
-const EACH=['stream','chapter','bsf','filter','edit','convert','cut','split','audio','frames','subx','meta','info','x','l','t'];
+const EACH=['chain','stream','chapter','bsf','filter','edit','convert','cut','split','audio','frames','subx','meta','info','x','l','t'];
 const ZIP=['create','x','l','t','h','add','del','rn','bench','zcmd'];
 const values=op=>Object.fromEntries(OPS[op].slice(1).map(([id])=>[id,$('#o_'+id).value.trim()]));
 const safe=(o)=>{const c={...o}; delete c.pw; for(const k of ['cmd','extra']) if(c[k]) c[k]=c[k].replace(/(^|\s)["']?-p("[^"]*"|'[^']*'|\S)*/g,''); return c;};
@@ -318,7 +345,8 @@ $('#run').onclick=()=>{
  // 分割アーカイブは全巻まとめて1つのジョブにする
  const vols=files[0]?.name.match(/\.\d{3}$/)&&['x','l','t'].includes(op);
  const sorted=vols?[...files].sort((x,y)=>x.name.localeCompare(y.name)):[...files];
- for(const input of !vols&&EACH.includes(op)&&files.length>1?sorted.map(f=>[f]):[sorted])
+ const fonts=op==='edit'?sorted.filter(f=>FONT.test(f.name)):[], main=sorted.filter(f=>!fonts.includes(f));
+ for(const input of !vols&&EACH.includes(op)&&main.length?main.map(f=>[f,...fonts]):[sorted])
   queue.push({op,o,input,state:'待機中',name:`${OPS[op][0]} ${input.map(f=>f.name).join(', ')}`});
  const name=[OPS[op][0],o.fmt,o.cmd&&safe(o).cmd].filter(Boolean).join(' ');
  store('fe-recent',[{name,op,o:safe(o)},...load('fe-recent').filter(p=>p.name!==name)].slice(0,10)); draw();
@@ -382,4 +410,10 @@ $('#browse').onclick=async()=>{
  $('#entries').replaceChildren(...paths.map(p=>{const l=document.createElement('label'),c=document.createElement('input'); c.type='checkbox'; c.value=p;
   c.onchange=()=>{$('#o_sel').value=[...$('#entries').querySelectorAll(':checked')].map(x=>x.value.includes('"')?`'${x.value}'`:`"${x.value}"`).join(' '); preview();};
   l.append(c,' '+p); return l;}));
+};
+
+$('#chainadd').onclick=()=>{
+ const o=values('chain'), f=FILTERS.find(x=>x.name===o.name);
+ if(!f) return $('#status').textContent='候補からフィルターを選んでください';
+ chain.push({type:f.type,text:o.name+(o.arg?'='+o.arg:'')}); showChain(); preview();
 };
