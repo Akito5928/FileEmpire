@@ -3,7 +3,7 @@
 <header><b>File Empire</b><span>ファイルは端末の外に送りません</span></header>
 <main>
 <label id="drop"><strong>ファイルをここに置く</strong><span>またはクリックして選択（動画・音声・画像・アーカイブ）</span><input id="pick" type="file" multiple></label>
-<label class="pickdir">フォルダを追加 <input id="pickdir" type="file" webkitdirectory></label><div id="favs"></div><ul id="files"></ul>
+<label class="pickdir">フォルダを追加 <input id="pickdir" type="file" webkitdirectory></label><div id="favs"></div><ul id="files"></ul><p id="probe"></p><datalist id="filters"></datalist>
 <section><select id="op" aria-label="操作"></select> <label><input type="checkbox" id="all">すべての操作</label><div id="opts"></div>
 <pre id="preview" aria-label="コマンドプレビュー"></pre><label><input type="checkbox" id="opfs">大きいファイル向け（OPFSに直接出力）</label><br><button id="run">実行する</button> <button id="cancel" class="sub">中止</button> <button id="savep" class="sub">お気に入りに登録</button> <label><input type="checkbox" id="mt">マルチスレッド</label></section><ul id="jobs"></ul>
 <p id="status" role="status"></p><progress id="bar" max="1" value="0"></progress>

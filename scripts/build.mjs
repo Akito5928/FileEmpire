@@ -32,4 +32,11 @@ async function openOpfs(path) {
     return h;
 }
 `);
+// 同梱FFmpegのフィルター一覧を作る（1入力1出力のみ）
+const {createRequire}=await import('node:module');
+const core=await createRequire(import.meta.url)('@ffmpeg/core')(), lines=[];
+core.setLogger(({message})=>lines.push(message)); await core.exec('-hide_banner','-filters');
+const list=lines.map(l=>l.match(/^\s*[TSC.]+\s+(\S+)\s+(V->V|A->A)\s+(.*)/)).filter(Boolean).map(m=>({name:m[1],type:m[2][0],desc:m[3]}));
+if(list.length<100) throw new Error('フィルター一覧を取得できません');
+writeFileSync('dist/filters.json',JSON.stringify(list));
 writeFileSync('dist/sw.js',readFileSync('dist/sw.js','utf8').replace('__VERSION__',process.env.GITHUB_SHA||Date.now()));
