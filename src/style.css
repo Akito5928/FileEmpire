@@ -8,4 +8,4 @@ section,details{margin:16px 0}ul{padding:0;list-style:none}li{padding:4px 0;bord
 select,input,button{font:inherit;padding:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:4px}
 #opts{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}#opts label{display:grid}#opts .wide{flex:1 1 100%}
 button{background:var(--blue);color:var(--card);cursor:pointer}button.sub{background:var(--card);color:var(--ink)}button:disabled{opacity:.4}
-progress{width:100%}#preview:empty{display:none}#preview{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}details label{display:grid}footer{font-size:.85rem;margin-top:32px}pre{max-height:300px;overflow:auto;background:var(--card);padding:8px}a{color:var(--blue)}
+progress{width:100%}#preview:empty{display:none}#preview{white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer}details label{display:grid}#entries{max-height:240px;overflow:auto}#entries label{display:block}li progress{width:120px;margin-left:8px}footer{font-size:.85rem;margin-top:32px}pre{max-height:300px;overflow:auto;background:var(--card);padding:8px}a{color:var(--blue)}

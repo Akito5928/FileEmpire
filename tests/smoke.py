@@ -36,5 +36,30 @@ with sync_playwright() as p:
   for op in ['x','l','t','h']: run(g,op,['x.7z'])
   run(g,'add',['x.7z','s.srt']);run(g,'del',['x.7z'],{'sel':'b.wav'});run(g,'rn',['x.7z'],{'from':'a.wav','to':'c.wav'})
   run(g,'zcmd',['x.7z'],{'cmd':'l /in/x.7z'});run(g,'caps');run(g,'bench')
+  def same(name,f):
+    try:
+      with g.expect_download() as d: g.locator('#out a',has_text=name).click()
+      assert open(d.value.path(),'rb').read()==open('fx/'+f,'rb').read()
+      print('ok content',name)
+    except Exception as e: bad.append('content '+name);print('NG content',name,str(e)[:200])
+  run(g,'x',['x.7z']);same('a.wav','a.wav')
+  run(g,'create',['a.wav'],{'vol':'8k','mx':'0'})
+  try:
+    vols=[]
+    for i in range(g.locator('#out a').count()):
+      with g.expect_download() as d: g.locator('#out a').nth(i).click()
+      n=d.value.suggested_filename; d.value.save_as('fx/'+n); vols.append(n)
+    assert len(vols)>1,vols
+    run(g,'x',vols);same('a.wav','a.wav')
+  except Exception as e: bad.append('volumes');print('NG volumes',str(e)[:200])
+  try:
+    g.goto('http://localhost:8765/');g.reload();g.set_input_files('#pick','fx/x.7z');g.wait_for_selector('#files li')
+    g.click('#browse');g.wait_for_selector('#entries input');g.locator('#entries input').first.check();g.click('#run')
+    g.wait_for_function("/完了|失敗/.test(document.querySelector('#status').textContent)")
+    assert g.locator('#out a').count()==1;print('ok browse')
+    g.check('#mt');g.select_option('#op','t');g.click('#run');g.wait_for_timeout(500)
+    g.wait_for_function("/完了しました|失敗/.test(document.querySelector('#status').textContent)",timeout=60000)
+    assert g.inner_text('#status')=='完了しました',g.text_content('#log')[-300:];print('ok 7z-mt')
+  except Exception as e: bad.append('browse/mt');print('NG browse/mt',str(e)[:300])
 srv.kill();shutil.rmtree('fx')
 print('failed:',bad);sys.exit(bool(bad))

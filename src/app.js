@@ -7,7 +7,7 @@ const F=(id,label,v='')=>[id,label,v];
 const PW=F('pw','パスワード'), SEL=F('sel','対象パス（空白区切り、空なら全部）'), EXTRA=F('extra','追加オプション');
 const Q=F('q','品質',['標準','高','軽量']), SS=F('ss','開始（秒）'), T=F('t','長さ（秒）');
 const OPS={
- convert:['変換・圧縮',F('fmt','形式',['mp4','webm','mkv','mov','mp3','m4a','opus','ogg','flac','wav','gif','png','jpg','webp']),Q,F('vc','映像コーデック(mp4/mkv/mov)',['H.264','H.265']),F('h','高さ(px)'),F('fps','FPS'),F('mute','音声',['あり','なし']),SS,T,EXTRA,F('vb','映像ビットレート（例 2M）'),F('ab','音声ビットレート（例 192k）')],
+ convert:['変換・圧縮',F('fmt','形式',['mp4','webm','mkv','mov','mp3','m4a','opus','ogg','flac','wav','gif','png','jpg','webp']),Q,F('vc','映像コーデック(mp4/mkv/mov)',['H.264','H.265']),F('h','高さ(px)'),F('fps','FPS'),F('mute','音声',['あり','なし']),SS,T,EXTRA,F('vb','映像ビットレート（例 2M）'),F('ab','音声ビットレート（例 192k）'),F('th','スレッド数')],
  cut:['トリミング（再エンコードなし）',SS,T],
  split:['分割',F('t','区切り（秒）','60')],
  merge:['結合（同じ形式同士、一覧の順）'],
@@ -29,7 +29,7 @@ const OPS={
  complex:['複数入力フィルター',F('graph','filter_complex（例 [0:v][1:v]hstack[v]）'),F('map','出力ラベル','[v]'),F('fmt','出力形式','mp4')],
  info:['詳細情報（ffprobe）'],
  ffcmd:['FFmpegコマンド',F('cmd','引数（入力は /in/名前、出力は /out/名前）')],
- create:['圧縮してアーカイブ作成',F('fmt','形式',['7z','zip','tar','wim','gz','bz2','xz']),F('mx','圧縮レベル',['5','0','1','3','7','9']),PW,F('he','ファイル名も暗号化(7z)',['しない','する']),F('vol','分割サイズ（例 100m）'),F('solid','ソリッド(7z)',['on','off']),EXTRA,F('m0','圧縮方式（例 lzma2、ppmd、deflate）'),F('md','辞書サイズ（例 16m）'),F('fb','ワードサイズ')],
+ create:['圧縮してアーカイブ作成',F('fmt','形式',['7z','zip','tar','wim','gz','bz2','xz']),F('mx','圧縮レベル',['5','0','1','3','7','9']),PW,F('he','ファイル名も暗号化(7z)',['しない','する']),F('vol','分割サイズ（例 100m）'),F('solid','ソリッド(7z)',['on','off']),EXTRA,F('m0','圧縮方式（例 lzma2、ppmd、deflate）'),F('md','辞書サイズ（例 16m）'),F('fb','ワードサイズ'),F('mmt','スレッド数（マルチスレッド時、最大4）')],
  x:['展開',PW,SEL], l:['内容を確認',PW], t:['整合性テスト',PW],
  h:['ハッシュ計算',F('alg','方式',['SHA256','CRC32','CRC64','MD5','SHA1','SHA512','SHA3-256','XXH64','BLAKE2sp'])],
  add:['アーカイブに追加（1番目がアーカイブ）',PW],
@@ -50,7 +50,7 @@ function fields(){
   if(['cmd','extra','sel'].includes(id)) l.className='wide';
   if(id==='name'&&$('#op').value==='filter') e.setAttribute('list','filters');
   l.append(e); return l;});
- const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra'].includes(l.lastChild.id));
+ const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra','o_th','o_mmt'].includes(l.lastChild.id));
  const d=document.createElement('details'); d.className='wide'; d.append(Object.assign(document.createElement('summary'),{textContent:'詳細設定'}),...adv);
  $('#opts').replaceChildren(...els.filter(l=>!adv.includes(l)),...(adv.length?[d]:[]));
 }
@@ -101,6 +101,7 @@ function filterOps(){
 }
 $('#all').onchange=()=>{filterOps(); preview();};
 function showFiles(){
+ $('#entries').replaceChildren();
  filterOps(); queueMicrotask(preview);
  $('#files').replaceChildren(...files.map((f,i)=>{const li=document.createElement('li'),b=document.createElement('button');
   b.className='sub'; b.textContent='外す'; b.onclick=()=>{files.splice(i,1);showFiles();};
@@ -165,6 +166,7 @@ function ffArgs(op,o,input){
    if(op==='meta') a=['-i',src,'-map','0','-c','copy',...(o.strip==='消す'?['-map_metadata','-1']:[]),...(o.title?['-metadata','title='+o.title]:[]),`/out/${stem}_meta.${ext}`];
    if(op==='convert'){
     if(o.vb){const c=a.indexOf('-crf'); if(c>=0) a.splice(c,2); const b=a.indexOf('-b:v'); if(b>=0) a.splice(b,2); a.splice(a.length-1,0,'-b:v',o.vb);}
+    if(o.th) a.splice(a.length-1,0,'-threads',o.th);
     if(o.ab) a.splice(a.length-1,0,'-b:a',o.ab);
    }
    if(op==='edit'){
@@ -221,7 +223,7 @@ async function runFF(op,o,input){
  const ff=new FFmpeg(); let text=[];
  cancelFn=()=>ff.terminate();
  ff.on('log',({message})=>{log(message);text.push(message);});
- ff.on('progress',({progress})=>{if(progress>=0&&progress<=1){$('#bar').value=progress; $('#status').textContent=`処理しています ${Math.round(progress*100)}%`;}});
+ ff.on('progress',({progress})=>{if(progress>=0&&progress<=1){$('#bar').value=progress; $('#status').textContent=`処理しています ${Math.round(progress*100)}%`; const j=queue.find(x=>x.state==='処理中'); if(j){j.p=progress; showJobs();}}});
  try{
   const mt=$('#mt').checked||o.vc==='H.265';
   if(mt&&!crossOriginIsolated) throw new Error('マルチスレッドを使うにはページを一度再読み込みしてください（非対応ブラウザでは使えません）');
@@ -248,18 +250,19 @@ async function runFF(op,o,input){
  }finally{ff.terminate();}
 }
 
-function run7z(job){
+function run7z(job,onlog=log){
  return new Promise((res,rej)=>{
   const w=new Worker('archive-worker.js',{type:'module'});
   cancelFn=()=>{w.terminate();rej(new Error('中止しました'));};
   w.onerror=e=>{w.terminate();rej(new Error(e.message||'7-Zipを読み込めません'));};
   w.onmessage=({data})=>{
-   if(data.log!==undefined) return log(data.log);
+   if(data.log!==undefined) return onlog(data.log);
    w.terminate();
    if(data.error) return rej(new Error(data.error));
    data.outputs.forEach(f=>emit(f.name,f.data)); res();
   };
-  w.postMessage(job);
+  if($('#mt').checked&&!crossOriginIsolated) return rej(new Error('ページを再読み込みしてからマルチスレッドを使ってください'));
+  w.postMessage({...job,mt:$('#mt').checked});
  });
 }
 function args7z(op,o,input){
@@ -277,6 +280,8 @@ function args7z(op,o,input){
   else if(o.pw) throw new Error('パスワードは7zとZIPだけで使えます');
   if(o.fmt==='7z') a.push('-ms='+o.solid,'-mhe='+(o.he==='する'?'on':'off'));
   if(o.vol) a.push('-v'+o.vol);
+  for(const k of ['m0','md','fb']) if(o[k]) a.push(`-m${k==='m0'?(o.fmt==='zip'?'m':'0'):k}=${o[k]}`);
+  if($('#mt').checked) a.push('-mmt='+Math.min(+o.mmt||4,4));
   return {args:[...a,...argv(o.extra)]};
  }
  const arc='/out/'+base_(input[0].name), pu=o.pw?[p]:[]; // 更新系で空の-pを渡すと入力待ちで中断する
@@ -304,13 +309,16 @@ $('#savep').onclick=()=>{const op=$('#op').value,o=safe(values(op));
  store('fe-fav',[{name,op,o},...load('fe-fav').filter(p=>p.name!==name)]);draw();};
 draw();
 
-function showJobs(){$('#jobs').replaceChildren(...queue.map(j=>Object.assign(document.createElement('li'),{textContent:`${j.state}: ${j.name}`})));}
+function showJobs(){$('#jobs').replaceChildren(...queue.map(j=>{const li=Object.assign(document.createElement('li'),{textContent:`${j.state}: ${j.name}`}), p=document.createElement('progress'); if(j.state!=='処理中') p.value=j.state==='完了'?1:0; else if(j.p) p.value=j.p; li.append(p); return li;}));}
 $('#run').onclick=()=>{
  if(window.Notification?.permission==='default') Notification.requestPermission();
  const op=$('#op').value, o=values(op);
  if(!files.length&&!['caps','bench','ffcmd','zcmd','gen'].includes(op)) return $('#status').textContent='先にファイルを追加してください';
  if(!busy){urls.forEach(URL.revokeObjectURL); urls=[]; results=[]; queue=[]; $('#out').replaceChildren(); $('#log').textContent=''; $('#dir').hidden=$('#allzip').hidden=true;}
- for(const input of EACH.includes(op)&&files.length>1?files.map(f=>[f]):[[...files]])
+ // 分割アーカイブは全巻まとめて1つのジョブにする
+ const vols=files[0]?.name.match(/\.\d{3}$/)&&['x','l','t'].includes(op);
+ const sorted=vols?[...files].sort((x,y)=>x.name.localeCompare(y.name)):[...files];
+ for(const input of !vols&&EACH.includes(op)&&files.length>1?sorted.map(f=>[f]):[sorted])
   queue.push({op,o,input,state:'待機中',name:`${OPS[op][0]} ${input.map(f=>f.name).join(', ')}`});
  const name=[OPS[op][0],o.fmt,o.cmd&&safe(o).cmd].filter(Boolean).join(' ');
  store('fe-recent',[{name,op,o:safe(o)},...load('fe-recent').filter(p=>p.name!==name)].slice(0,10)); draw();
@@ -325,7 +333,9 @@ async function work(){
    if(ZIP.includes(op)||o.kind==='7-Zip'){await run7z({...args7z(op,o,input),files:input}); if(['l','t','h','bench','caps'].includes(op)) $('#log').closest('details').open=true;}
    else await runFF(op,o,input);
    j.state='完了';
-  }catch(e){j.state='失敗'; log(e.message||String(e)); $('#status').textContent=e.message||String(e);}
+  }catch(e){j.state='失敗'; let m=e.message||String(e);
+   if(/memory|out of bounds|Array buffer|allocat|Aborted/i.test(m+$('#log').textContent.slice(-600))) m='メモリが足りない可能性があります。OPFS出力、低い解像度、小さい辞書サイズ、少ないスレッド数を試してください（'+m+'）';
+   log(m); $('#status').textContent=m;}
   showJobs();
  }
  busy=false; cancelFn=null; $('#bar').value=0;
@@ -362,3 +372,14 @@ function preview(){
 $('section').addEventListener('input',e=>{if(e.target.id!=='op') preview();}); $('#op').addEventListener('change',preview);
 // 前回の一時出力を削除する
 navigator.storage?.getDirectory().then(async d=>{for await(const n of d.keys()) if(n.startsWith('fe-out-')) d.removeEntry(n).catch(()=>{});});
+
+$('#browse').onclick=async()=>{
+ const f=files[0]; if(!f?.arch) return $('#status').textContent='先にアーカイブを追加してください';
+ const paths=[], pw=$('#o_pw')?.value||'';
+ try{await run7z({args:['l','-slt','-ba','/in/'+f.name,'-p'+pw],files},l=>{if(l.startsWith('Path = ')) paths.push(l.slice(7));});}
+ catch(e){return $('#status').textContent='中身を読めません。展開を選び、パスワードを入力してから押してください';}
+ if(!['x','del'].includes($('#op').value)){$('#op').value='x'; fields(); $('#o_pw').value=pw;}
+ $('#entries').replaceChildren(...paths.map(p=>{const l=document.createElement('label'),c=document.createElement('input'); c.type='checkbox'; c.value=p;
+  c.onchange=()=>{$('#o_sel').value=[...$('#entries').querySelectorAll(':checked')].map(x=>x.value.includes('"')?`'${x.value}'`:`"${x.value}"`).join(' '); preview();};
+  l.append(c,' '+p); return l;}));
+};
