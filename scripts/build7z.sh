@@ -18,5 +18,7 @@ else
 fi
 mkdir -p "$D"
 cp _o/7zz.js "$D/$N"
-cp _o/7zz.wasm "$W/DOC/License.txt" "$W/DOC/unRarLicense.txt" "$D/"
+cp _o/7zz.wasm "$W/DOC/License.txt" "$D/"
+cp "$W/DOC/copying.txt" "$D/LGPL-2.1.txt"
+cp "$W/DOC/unRarLicense.txt" "$D/"
 done

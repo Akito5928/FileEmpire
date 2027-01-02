@@ -7,6 +7,7 @@ cpSync(n+'@ffmpeg/core/dist/esm','dist/vendor/core',{recursive:true});
 cpSync(n+'@ffmpeg/core-mt/dist/esm','dist/vendor/core-mt',{recursive:true});
 for(const d of ['7z','7z-mt']) cpSync('engines/'+d,'dist/vendor/'+d,{recursive:true});
 cpSync('LICENSE','dist/LICENSE.txt');
+cpSync('THIRD_PARTY_NOTICES.md','dist/THIRD_PARTY_NOTICES.md');
 writeFileSync('dist/index.html',readFileSync('dist/index.html','utf8').replace('__REPO__',process.env.GITHUB_REPOSITORY||''));
 // FFmpegワーカーに、/opfs/ への出力をOPFSへ直接書く処理を足す
 const wf='dist/vendor/ffmpeg/worker.js', mark='await ffmpeg.exec(...args);';
