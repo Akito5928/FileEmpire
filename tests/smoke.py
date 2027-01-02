@@ -70,5 +70,11 @@ with sync_playwright() as p:
     g.wait_for_function("/完了しました|失敗/.test(document.querySelector('#status').textContent)",timeout=60000)
     assert g.inner_text('#status')=='完了しました',g.text_content('#log')[-300:];print('ok 7z-mt')
   except Exception as e: bad.append('browse/mt');print('NG browse/mt',str(e)[:300])
+  try:
+    g.goto('http://localhost:8765/');g.set_input_files('#pick','fx/v.mp4' if os.path.exists('fx/v.mp4') else 'fx/a.wav')
+    g.wait_for_selector('#suggest button');g.select_option('#op','convert');g.locator('#opts summary').click()
+    g.fill('input[list=ffopts]','-ac');g.get_by_role('button',name='オプションを追加').click()
+    assert '-ac' in g.input_value('#o_extra') and g.locator('#ffopts option').count()>500;print('ok options')
+  except Exception as e: bad.append('options');print('NG options',str(e)[:300])
 srv.kill();shutil.rmtree('fx')
 print('failed:',bad);sys.exit(bool(bad))

@@ -1,5 +1,5 @@
 # File Empire 0.1.0
-仕様は docs/SPEC.md、フィルター評価は docs/FILTERS.md。
+仕様は docs/（SPEC, CATALOG, ENGINES, DESIGN, FORMATS）、フィルター評価は docs/FILTERS.md。
 公開: GitHubにpushし、Settings → Pages → Source を「GitHub Actions」にする。ローカルにNode.jsは不要。
 
 7-Zipは 26.07 を scripts/build7z.sh でソースからビルドする（Actionsが自動実行）。

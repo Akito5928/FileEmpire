@@ -12,7 +12,7 @@
 | | バージョン | ビルド |
 |---|---|---|
 | FFmpeg | ffmpeg.wasm 0.13.0（通常 / JSPI / MT） | npm配布物 |
-| 7-Zip | 26.07（シングルスレッド） | scripts/build7z.sh |
+| 7-Zip | 26.07（シングル / マルチスレッド） | scripts/build7z.sh |
 
 ## 構成とデータの流れ
 入力はWORKERFSでWorkerに読み取り専用マウント → エンジンが処理 → 出力はメモリ、またはOPFS（単一出力の操作）→ Blobでダウンロード。

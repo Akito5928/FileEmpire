@@ -55,6 +55,14 @@ function fields(){
   l.append(e); return l;});
  const adv=els.filter(l=>['o_vb','o_ab','o_m0','o_md','o_fb','o_extra','o_th','o_mmt',...[60,170,350,1000,3500,10000].map(f=>'o_eq'+f)].includes(l.lastChild.id));
  const d=document.createElement('details'); d.className='wide'; d.append(Object.assign(document.createElement('summary'),{textContent:'詳細設定'}),...adv);
+ const op=$('#op').value, list={convert:'ffopts',ffcmd:'ffopts',create:'zopts',zcmd:'zopts'}[op];
+ if(list){
+  const n=Object.assign(document.createElement('input'),{placeholder:'オプションを検索'}), v=Object.assign(document.createElement('input'),{placeholder:'値（不要なら空）'}), add=Object.assign(document.createElement('button'),{type:'button',className:'sub',textContent:'オプションを追加'});
+  n.setAttribute('list',list);
+  add.onclick=()=>{const t=$('#o_extra')||$('#o_cmd'), z=list==='zopts'; if(!n.value) return; t.value=`${t.value} ${n.value}${v.value?(z?'=':' ')+v.value:''}`.trim(); preview();};
+  const row=document.createElement('div'); row.className='wide'; row.append(n,v,add); d.append(row);
+  if(!adv.length){adv.push(row); d.prepend(d.querySelector('summary'));}
+ }
  $('#opts').replaceChildren(...els.filter(l=>!adv.includes(l)),...(adv.length?[d]:[]));
 }
 $('#op').onchange=fields; fields();
@@ -91,9 +99,22 @@ async function analyze(){
   if(f!==files[0]||!s.length) return;
   streams=s.map(x=>x.codec_type);
   $('#probe').textContent=s.map(x=>[x.index,x.codec_type,x.codec_name,x.width&&`${x.width}x${x.height}`].filter(v=>v!==undefined&&v!=='').join(' ')).join(' / ');
-  filterOps();
+  filterOps(); suggest();
  }catch(e){log(e.message||String(e));}finally{ff.terminate();}
 }
+function suggest(){
+ const f=files[0]; let ops=[];
+ if(f?.arch) ops=['x','l','t'];
+ else if(f){
+  if(/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(f.name)) ops=['convert','overlay',...(files.length>1?['seq']:[]),'create'];
+  else if(streams?.includes('video')) ops=['convert','edit','cut',...(streams.includes('audio')?['audio']:[]),...(streams.includes('subtitle')?['subx']:['suba']),'frames'];
+  else if(streams?.includes('audio')) ops=['convert','edit','cut',...(files.length>1?['mix','merge']:[])];
+  else ops=['create','h'];
+ }
+ $('#suggest').replaceChildren(...ops.map(k=>{const b=Object.assign(document.createElement('button'),{type:'button',className:'sub',textContent:OPS[k][0].split('（')[0]}); b.onclick=()=>{$('#op').value=k; fields(); preview();}; return b;}));
+}
+fetch('options.json').then(r=>r.json()).then(l=>$('#ffopts').replaceChildren(...l.map(o=>new Option(o.desc,o.name))));
+for(const [n,d] of Object.entries({'-mx':'圧縮レベル','-m0':'方式','-md':'辞書','-mfb':'ワードサイズ','-ms':'ソリッド','-mmt':'スレッド','-mhe':'ヘッダー暗号化','-mem':'ZIPの暗号方式','-mtm':'更新日時を保存','-x!':'除外（例 -x!*.tmp）','-i!':'対象指定','-xr!':'再帰的に除外','-ssc':'大文字小文字を区別','-scs':'リストの文字コード','-sdel':'圧縮後に削除','-stl':'日時を最新ファイルに合わせる','-bb3':'詳しいログ','-slt':'詳細一覧','-aoa':'すべて上書き','-aos':'既存を残す','-aou':'別名で展開','-so':'標準出力','-t':'形式指定','-u-':'更新方法'})) $('#zopts').append(new Option(d,n));
 const MEDIA_OPS=['chain','complex','stream','chapter','bsf','seq','filter','edit','overlay','mix','gen','convert','cut','split','merge','audio','frames','subx','suba','burn','meta','info','ffcmd','create','h','caps'];
 const ARCH_OPS=['x','l','t','h','add','del','rn','create','zcmd','bench','caps'];
 function filterOps(){
@@ -104,6 +125,7 @@ function filterOps(){
 }
 $('#all').onchange=()=>{filterOps(); preview();};
 function showFiles(){
+ suggest();
  $('#entries').replaceChildren();
  filterOps(); queueMicrotask(preview);
  $('#files').replaceChildren(...files.map((f,i)=>{const li=document.createElement('li'),b=document.createElement('button');
